@@ -10,6 +10,7 @@
      theme. Palette names: --maroon = marigold orange (primary), --gold = saffron
      (accent), --lapis = magenta (secondary). Surface/effect colors are semantic
      vars so both themes can re-map them in one place. */
+  color-scheme: light;
   --parchment: #fff8e8; /* page background */
   --parchment-2: #f6e8c6; /* secondary surface (e.g. segmented track) */
   --card: #ffffff; /* elevated surface: cards, fields, dialogs */
@@ -64,12 +65,70 @@
   --safe-right: env(safe-area-inset-right, 0px);
 }
 
-/* DARK theme - applied automatically when the OS/browser is in dark mode.
-   "Midnight Teal": a deep teal-green ground (a hue pulled from the bear's belly)
-   that sits complementary to the marigold-orange brand, so the bear, the icons
-   and the gold/magenta accents pop instead of blending into a warm background. */
+/* DARK theme - "Midnight Teal": a deep teal-green ground (a hue pulled from the
+   bear's belly) that sits complementary to the marigold-orange brand, so the
+   bear, the icons and the gold/magenta accents pop instead of blending into a
+   warm background.
+
+   Theme resolution: an inline script in index.html sets `data-theme` on <html>
+   from the saved preference ("auto" | "light" | "dark") before first paint.
+   "light"/"dark" FORCE a theme; "auto" (or unset) follows the OS via the
+   prefers-color-scheme media query below. Resolving "auto" in CSS rather than in
+   JS means it is correct on the very first paint - no flash, and no dependence
+   on matchMedia being reliable at <head>-parse time (which it isn't on some
+   browsers, e.g. iOS Safari).
+
+   The dark variables live in TWO places: the forced-dark rule here and the
+   auto+OS-dark media query just below. A CSS @media block can't share a
+   declaration list with a rule outside it, so the two are duplicated -
+   KEEP THEM IN SYNC. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --parchment: #0c1c1b;
+  --parchment-2: #102826;
+  --card: #14302e;
+  --ink: #eaf3ef;
+  --muted: #8eb4ad;
+  --maroon: #ff7d3a;
+  --maroon-deep: #ffa05a;
+  --gold: #ffc233;
+  --gold-soft: #d6a043;
+  --lapis: #ff5ea0;
+  --green: #5fcf9e;
+  --line: #2c4f4a;
+  --danger: #ff6b5e;
+
+  --body-grad-top: rgba(8, 26, 25, 0.9);
+  --body-grad-bottom: rgba(4, 15, 14, 0.96);
+  --surface: rgba(18, 44, 42, 0.92);
+  --surface-item: rgba(18, 44, 42, 0.94);
+  --surface-border: rgba(95, 199, 184, 0.5);
+  --surface-border-soft: rgba(95, 199, 184, 0.38);
+  --inset-hi: rgba(255, 255, 255, 0.05);
+  --shadow-soft: rgba(0, 0, 0, 0.4);
+  --shadow-1: rgba(0, 0, 0, 0.46);
+  --shadow-2: rgba(0, 0, 0, 0.54);
+  --chip-bg: rgba(255, 125, 58, 0.17);
+  --tile-new-1: #123c38;
+  --tile-new-2: #0e2c29;
+  --auth-bg: rgba(18, 44, 42, 0.96);
+  --auth-shadow: rgba(0, 0, 0, 0.6);
+  --dialog-bg: rgba(18, 44, 42, 0.99);
+  --overlay-veil: rgba(0, 0, 0, 0.66);
+  --loading-veil: rgba(6, 18, 17, 0.84);
+  --toast-bg: #14302e;
+  --toast-fg: #eaf3ef;
+  --sidebar-1: #0e2422;
+  --sidebar-2: #081715;
+  --hover-bg: rgba(255, 255, 255, 0.05);
+}
+
+/* Auto (no forced choice): follow the OS/browser. The :not() guards ensure a
+   forced Light/Dark choice always wins over the OS preference.
+   KEEP IN SYNC with :root[data-theme="dark"] above. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]):not([data-theme="dark"]) {
+    color-scheme: dark;
     --parchment: #0c1c1b;
     --parchment-2: #102826;
     --card: #14302e;
@@ -1833,6 +1892,41 @@ select.field {
   font-size: 16px;
 }
 
+/* Form-style dialogs (new category, change password): a left-aligned title and
+   inputs rather than the centered single-line confirm text. */
+.dialog-form {
+  max-width: 400px;
+  text-align: left;
+}
+.dialog-title {
+  margin: 0 0 16px;
+  font-family: var(--display);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--maroon-deep);
+}
+.dialog-form .field {
+  margin-bottom: 12px;
+}
+.dialog-form .dialog-actions {
+  margin-top: 4px;
+}
+.dialog-form .form-error {
+  margin-top: 0;
+}
+
+/* Color picker grid shown inside the new-category dialog (5 x 5 presets). */
+.cat-color-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 9px;
+  margin: 2px 0 16px;
+}
+.cat-color-grid .cat-swatch {
+  width: 100%;
+  height: 34px;
+}
+
 .overlay-loading {
   background: var(--loading-veil);
   flex-direction: column;
@@ -1873,6 +1967,41 @@ select.field {
   text-align: center;
   z-index: 30;
   box-shadow: 0 6px 20px var(--shadow-2);
+}
+
+/* ---- Right-click context menu (list items) ---- */
+.context-menu {
+  position: fixed;
+  min-width: 168px;
+  background: var(--card);
+  border: 1.5px solid var(--surface-border);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px var(--shadow-2);
+  padding: 6px;
+  z-index: 40;
+}
+.context-menu-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 10px 12px;
+  border: none;
+  background: transparent;
+  border-radius: 8px;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+.context-menu-item:hover {
+  background: var(--chip-bg);
+}
+.context-menu-danger {
+  color: var(--danger);
+}
+.context-menu-danger:hover {
+  background: rgba(192, 57, 43, 0.12);
 }
 
 /* ---- Desktop niceties ---- */
@@ -2055,6 +2184,16 @@ select.field {
   body.is-authed .review-scroll {
     margin-left: 0;
     margin-right: 0;
+  }
+  /* A bit more breathing room below the header bar at the top of each inner page
+     (the item lists, detail, create/edit, and review) on desktop. */
+  body.is-authed .item-list {
+    padding-top: 30px;
+  }
+  body.is-authed .detail-scroll,
+  body.is-authed .create-scroll,
+  body.is-authed .review-scroll {
+    padding-top: 32px;
   }
   /* Header title left-aligned (desktop header feel) rather than centered. */
   body.is-authed .topbar-title {

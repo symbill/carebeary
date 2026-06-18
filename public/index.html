@@ -6,9 +6,30 @@
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1"
     />
-    <meta name="theme-color" content="#fff8e8" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0c1c1b" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" id="meta-theme-color" content="#fff8e8" />
     <meta name="color-scheme" content="light dark" />
+    <!-- Apply the saved theme preference before first paint. We only set
+         data-theme to the stored choice ("auto" | "light" | "dark"); the CSS
+         resolves "auto" via prefers-color-scheme, so the page is correct on the
+         first paint with no flash (and without relying on matchMedia being
+         accurate this early, which it isn't on some browsers). The browser-chrome
+         color below is best-effort; the page theme itself never depends on it. -->
+    <script>
+      (function () {
+        var pref = "auto";
+        try {
+          pref = localStorage.getItem("carebeary-theme") || "auto";
+        } catch (e) {}
+        document.documentElement.setAttribute("data-theme", pref);
+        try {
+          var dark =
+            pref === "dark" ||
+            (pref === "auto" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+          var m = document.getElementById("meta-theme-color");
+          if (m) m.setAttribute("content", dark ? "#0c1c1b" : "#fff8e8");
+        } catch (e) {}
+      })();
+    </script>
     <!-- iOS standalone / future WKWebView hosting -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -171,7 +192,7 @@
             <svg aria-hidden="true"><use href="#icon-info" /></svg><span>What is GTD?</span>
           </button>
           <button class="sidebar-link" data-section="account" id="sidebar-account">
-            <svg aria-hidden="true"><use href="#icon-gear" /></svg><span>Account</span>
+            <svg aria-hidden="true"><use href="#icon-gear" /></svg><span>Settings</span>
           </button>
           <button class="sidebar-link" id="sidebar-logout">
             <svg aria-hidden="true"><use href="#icon-logout" /></svg><span>Sign out</span>
@@ -232,7 +253,7 @@
             <p>That&rsquo;s about it. <a href="mailto:bill@orbit.org">I will consider feature requests</a>, but would like to keep it somewhat simple.</p>
 
             <h2>About me</h2>
-            <p>I have a wife and two young children. I am a software developer. <a href="https://logidelic.substack.com/" target="_blank" rel="noopener noreferrer">I am a practitioner</a>. I learned about GTD from the <a href="https://www.evolvingground.org/" target="_blank" rel="noopener noreferrer">Evolving Ground</a> community of practice where it is <a href="https://www.youtube.com/watch?v=DZIfHqcNs-Q" target="_blank" rel="noopener noreferrer">sometimes</a> <a href="https://www.youtube.com/watch?v=z2oNDxZ-dl4" target="_blank" rel="noopener noreferrer">discussed</a>.</p>
+            <p>I have a wife and two young children. I am a <a href="https://github.com/symbill/carebeary" target="_blank" rel="noopener noreferrer">software developer</a>. I am a <a href="https://logidelic.substack.com/" target="_blank" rel="noopener noreferrer">practitioner</a>. I learned about GTD from the <a href="https://www.evolvingground.org/" target="_blank" rel="noopener noreferrer">Evolving Ground</a> community of practice where it is <a href="https://www.youtube.com/watch?v=DZIfHqcNs-Q" target="_blank" rel="noopener noreferrer">sometimes</a> <a href="https://www.youtube.com/watch?v=z2oNDxZ-dl4" target="_blank" rel="noopener noreferrer">discussed</a>.</p>
           </div>
         </div>
       </section>
@@ -365,7 +386,7 @@
             <span class="brand-name">Carebeary<sup class="brand-gtd">GTD</sup></span>
             <span class="brand-tag">mind like water</span>
           </h1>
-          <button class="icon-btn" id="home-account" aria-label="Account" title="Account">
+          <button class="icon-btn" id="home-account" aria-label="Settings" title="Settings">
             <svg aria-hidden="true"><use href="#icon-gear" /></svg>
           </button>
         </header>
@@ -496,14 +517,9 @@
                 <div class="cat-color-menu" id="cat-color-menu" role="menu" hidden></div>
               </div>
             </div>
-            <input
-              id="create-new-category"
-              class="field"
-              type="text"
-              placeholder="New category name"
-              aria-label="New category name"
-              hidden
-            />
+            <!-- Holds a pending new category's name (entered via the new-category
+                 dialog). Never shown; read back when the item is saved. -->
+            <input id="create-new-category" type="hidden" />
 
             <label class="check-row" id="create-someday-row" hidden>
               <input type="checkbox" id="create-someday" />
@@ -649,7 +665,7 @@
           <button class="icon-btn home-btn" data-home aria-label="Home">
             <img src="/assets/images/mark.png" width="30" height="30" alt="" />
           </button>
-          <h1 class="topbar-title">Account</h1>
+          <h1 class="topbar-title">Settings</h1>
           <span class="icon-btn-spacer" aria-hidden="true"></span>
           <span class="icon-btn-spacer" aria-hidden="true"></span>
         </header>
@@ -658,6 +674,15 @@
           <div class="account-id">
             <div class="field-label">Signed in as</div>
             <div class="account-email" id="account-email"></div>
+          </div>
+
+          <div class="detail-block">
+            <div class="field-label">Appearance</div>
+            <select id="pref-theme" class="field" aria-label="Theme">
+              <option value="auto">Auto (match device)</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
           </div>
 
           <div class="detail-block">
@@ -694,36 +719,7 @@
           </div>
 
           <div class="detail-block">
-            <div class="field-label">Change password</div>
-            <form id="change-password-form" autocomplete="off">
-              <input
-                id="cp-current"
-                class="field"
-                type="password"
-                placeholder="Current password"
-                autocomplete="current-password"
-                aria-label="Current password"
-              />
-              <input
-                id="cp-new"
-                class="field"
-                type="password"
-                placeholder="New password (8+ characters)"
-                autocomplete="new-password"
-                aria-label="New password"
-              />
-              <input
-                id="cp-new2"
-                class="field"
-                type="password"
-                placeholder="Confirm new password"
-                autocomplete="new-password"
-                aria-label="Confirm new password"
-              />
-              <p id="cp-error" class="form-error" role="alert" hidden></p>
-              <p id="cp-success" class="form-success" role="status" hidden>Password updated.</p>
-              <button type="submit" class="btn btn-primary btn-block btn-tall">Update password</button>
-            </form>
+            <button class="btn btn-ghost btn-block" id="account-change-password">Change password</button>
           </div>
 
           <div class="detail-actions">
@@ -796,6 +792,74 @@
           <button class="btn btn-danger" id="confirm-ok">Delete</button>
         </div>
       </div>
+    </div>
+
+    <!-- New category dialog (name + color picker) -->
+    <div id="catnew-overlay" class="overlay" hidden>
+      <div class="dialog dialog-form" role="dialog" aria-modal="true" aria-labelledby="catnew-title">
+        <h2 id="catnew-title" class="dialog-title">New category</h2>
+        <input
+          id="catnew-name"
+          class="field"
+          type="text"
+          placeholder="Category name"
+          aria-label="Category name"
+          autocomplete="off"
+        />
+        <div class="field-label">Color</div>
+        <div id="catnew-colors" class="cat-color-grid" role="radiogroup" aria-label="Category color"></div>
+        <p id="catnew-error" class="form-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button class="btn btn-ghost" id="catnew-cancel" type="button">Cancel</button>
+          <button class="btn btn-primary" id="catnew-add" type="button">Add</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Change password dialog -->
+    <div id="cp-overlay" class="overlay" hidden>
+      <div class="dialog dialog-form" role="dialog" aria-modal="true" aria-labelledby="cp-title">
+        <h2 id="cp-title" class="dialog-title">Change password</h2>
+        <form id="change-password-form" autocomplete="off">
+          <input
+            id="cp-current"
+            class="field"
+            type="password"
+            placeholder="Current password"
+            autocomplete="current-password"
+            aria-label="Current password"
+          />
+          <input
+            id="cp-new"
+            class="field"
+            type="password"
+            placeholder="New password (8+ characters)"
+            autocomplete="new-password"
+            aria-label="New password"
+          />
+          <input
+            id="cp-new2"
+            class="field"
+            type="password"
+            placeholder="Confirm new password"
+            autocomplete="new-password"
+            aria-label="Confirm new password"
+          />
+          <p id="cp-error" class="form-error" role="alert" hidden></p>
+          <div class="dialog-actions">
+            <button class="btn btn-ghost" id="cp-cancel" type="button">Cancel</button>
+            <button type="submit" class="btn btn-primary">Update</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Right-click context menu for list items -->
+    <div id="item-menu" class="context-menu" role="menu" hidden>
+      <button type="button" class="context-menu-item" data-act="open" role="menuitem">Open</button>
+      <button type="button" class="context-menu-item context-menu-danger" data-act="delete" role="menuitem">
+        Delete
+      </button>
     </div>
 
     <!-- Thinking / loading overlay -->

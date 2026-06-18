@@ -26,18 +26,19 @@ const state = {
   reviewIndex: 0,
 };
 
-// Preset category colors offered in the picker (theme-friendly, 5 per row).
+// Preset category colors offered in the picker (theme-friendly, 5 per row -> a
+// 5x5 grid). Ordered roughly as a spectrum so the grid reads pleasantly.
 const CATEGORY_PALETTE = [
-  "#4f9e6a", // green (default)
-  "#2f9e8f", // teal
-  "#3f88c5", // blue
-  "#6d5bd0", // purple
-  "#c2186a", // magenta
-  "#d1493f", // red
-  "#e8651e", // marigold
-  "#e0992a", // gold
-  "#8a5a2b", // brown
-  "#6b7280", // slate
+  // reds -> orange -> gold
+  "#d1493f", "#e8651e", "#e0992a", "#c9a227", "#b5651d",
+  // greens
+  "#8aa63c", "#5f9e4f", "#4f9e6a", "#3fa07a", "#2f9e8f",
+  // teal -> blue -> indigo
+  "#2b8aa0", "#3f88c5", "#4f6bd0", "#5b6b9e", "#6d5bd0",
+  // purple -> magenta -> rose
+  "#8a52c4", "#a84fb0", "#c2186a", "#d14d7e", "#cf6b5e",
+  // browns + neutrals
+  "#8a5a2b", "#6f6240", "#5f7a52", "#6b7280", "#4b5563",
 ];
 
 // Color for a category name (its assigned color, or the default green).
@@ -45,6 +46,18 @@ function categoryColor(name) {
   if (!name) return DEFAULT_CATEGORY_COLOR;
   const colors = state.data.categoryColors || {};
   return colors[name] || DEFAULT_CATEGORY_COLOR;
+}
+
+// The first palette color not already taken by an existing category, so a new
+// category defaults to a fresh, distinct color. Falls back to the default when
+// every preset is already in use.
+function firstUnusedCategoryColor() {
+  const used = new Set();
+  for (const cat of categoriesFromData()) used.add(categoryColor(cat).toLowerCase());
+  for (const color of CATEGORY_PALETTE) {
+    if (!used.has(color.toLowerCase())) return color;
+  }
+  return DEFAULT_CATEGORY_COLOR;
 }
 
 // A readable ink (dark or light) for text/outline on a given background color.
@@ -104,6 +117,7 @@ function formatDateTime(value) {
 function showView(name) {
   log.debug(`view -> ${name}`);
   state.view = name;
+  closeItemMenu();
   for (const view of document.querySelectorAll(".view")) {
     view.hidden = view.id !== "view-" + name;
   }
@@ -346,6 +360,48 @@ function resolveConfirm(value) {
   }
 }
 
+// ---------- theme (auto / light / dark) ----------
+// The preference is stored per-device in localStorage. We set `data-theme` on
+// <html> to the raw choice and let CSS resolve "auto" via prefers-color-scheme
+// (see theme.css). This keeps theming correct on the first paint with no flash
+// and no dependence on matchMedia timing, which is unreliable at <head> time on
+// some browsers (notably iOS Safari) - the original cause of "auto" loading light.
+const THEME_KEY = "carebeary-theme";
+
+function getThemePref() {
+  try {
+    return localStorage.getItem(THEME_KEY) || "auto";
+  } catch {
+    return "auto";
+  }
+}
+
+// Whether the given preference currently renders dark (for the browser-chrome
+// color only; the page theme itself is resolved by CSS).
+function isDarkAppearance(pref) {
+  if (pref === "dark") return true;
+  if (pref === "light") return false;
+  return !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+}
+
+// Apply the preference: set the attribute CSS keys off, then sync the browser
+// chrome color. CSS does the light/dark resolution for "auto".
+function applyTheme(pref) {
+  document.documentElement.setAttribute("data-theme", pref);
+  const meta = document.getElementById("meta-theme-color");
+  if (meta) meta.setAttribute("content", isDarkAppearance(pref) ? "#0c1c1b" : "#fff8e8");
+}
+
+function setThemePref(pref) {
+  try {
+    localStorage.setItem(THEME_KEY, pref);
+  } catch {
+    /* ignore: the theme just won't persist across sessions */
+  }
+  log.info(`theme: set to ${pref}`);
+  applyTheme(pref);
+}
+
 // ---------- data ----------
 async function refreshData() {
   state.data = await api.getGtd();
@@ -537,6 +593,30 @@ function openList(kind) {
   closeFilterMenu();
   renderList();
   showView("list");
+}
+
+// ---------- list item context menu (right-click) ----------
+// A small floating menu (Open / Delete) shown when right-clicking a row in the
+// actions/projects list. Open mirrors clicking the row; Delete mirrors the trash.
+let itemMenuTarget = null;
+
+function openItemMenu(x, y, kind, id) {
+  itemMenuTarget = { kind, id };
+  const menu = $("#item-menu");
+  // Show first so it has dimensions, then clamp the position inside the viewport.
+  menu.hidden = false;
+  const rect = menu.getBoundingClientRect();
+  const left = Math.max(8, Math.min(x, window.innerWidth - rect.width - 8));
+  const top = Math.max(8, Math.min(y, window.innerHeight - rect.height - 8));
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
+}
+
+function closeItemMenu() {
+  const menu = $("#item-menu");
+  if (!menu || menu.hidden) return;
+  menu.hidden = true;
+  itemMenuTarget = null;
 }
 
 // ---------- detail view ----------
@@ -972,21 +1052,19 @@ function setCategorySelection(value) {
   btn.classList.toggle("is-empty", value === "");
   const label = $("#cat-select-label");
   const dot = $("#cat-select-dot");
-  const newInput = $("#create-new-category");
   if (value === "") {
     label.textContent = "None";
     dot.hidden = true;
-    newInput.hidden = true;
   } else if (value === "__new__") {
-    label.textContent = "Add new category…";
-    dot.hidden = true;
-    newInput.hidden = false;
-    setTimeout(() => newInput.focus(), 40);
+    // A pending new category created via the dialog: its name lives in the hidden
+    // #create-new-category holder and its color is on the swatch.
+    label.textContent = $("#create-new-category").value.trim() || "New category";
+    dot.style.background = getCatColor();
+    dot.hidden = false;
   } else {
     label.textContent = value;
     dot.style.background = categoryColor(value);
     dot.hidden = false;
-    newInput.hidden = true;
   }
   syncCategoryColor();
 }
@@ -1095,7 +1173,68 @@ function syncCategoryColor() {
     return;
   }
   $("#cat-color-wrap").hidden = false;
-  setCatColor(v === "__new__" ? DEFAULT_CATEGORY_COLOR : categoryColor(v));
+  // Existing category: reflect its shared color. A pending new category keeps the
+  // color picked in the dialog (already set on the swatch), so don't overwrite it.
+  if (v !== "__new__") setCatColor(categoryColor(v));
+}
+
+// ---- New-category dialog (name + color picker) ----
+// Opened from the "+ Add new category…" option. On confirm it stashes the typed
+// name in the hidden #create-new-category holder and the chosen color on the
+// swatch, then selects the pending category (value "__new__") so the existing
+// submit path picks both up.
+let catNewColor = null;
+
+function buildCatNewColors() {
+  const grid = $("#catnew-colors");
+  grid.innerHTML = "";
+  const active = (catNewColor || "").toLowerCase();
+  for (const color of CATEGORY_PALETTE) {
+    const sw = document.createElement("button");
+    sw.type = "button";
+    sw.className = "cat-swatch" + (color.toLowerCase() === active ? " is-active" : "");
+    sw.style.background = color;
+    sw.dataset.color = color;
+    sw.setAttribute("aria-label", color);
+    grid.appendChild(sw);
+  }
+}
+
+function openCatNewDialog() {
+  $("#catnew-name").value = "";
+  $("#catnew-error").hidden = true;
+  // Default to a color not already used by another category, when possible.
+  catNewColor = firstUnusedCategoryColor();
+  buildCatNewColors();
+  $("#catnew-overlay").hidden = false;
+  setTimeout(() => $("#catnew-name").focus(), 40);
+}
+
+function closeCatNewDialog() {
+  $("#catnew-overlay").hidden = true;
+}
+
+function confirmCatNew() {
+  const name = $("#catnew-name").value.replace(/[\r\n]+/g, " ").trim();
+  if (!name) {
+    const err = $("#catnew-error");
+    err.textContent = "Please enter a category name.";
+    err.hidden = false;
+    $("#catnew-name").focus();
+    return;
+  }
+  // If the name already exists, just reuse that category (keeping its color).
+  const existing = categoriesFromData().find(
+    (c) => c.localeCompare(name, undefined, { sensitivity: "base" }) === 0
+  );
+  closeCatNewDialog();
+  if (existing) {
+    setCategorySelection(existing);
+  } else {
+    setCatColor(catNewColor || DEFAULT_CATEGORY_COLOR);
+    $("#create-new-category").value = name;
+    setCategorySelection("__new__");
+  }
 }
 
 // Focus the title field. Done synchronously (within the triggering user gesture)
@@ -1280,15 +1419,25 @@ function openAbout() {
 
 function openAccount() {
   $("#account-email").textContent = state.user ? state.user.email : "";
-  $("#cp-current").value = "";
-  $("#cp-new").value = "";
-  $("#cp-new2").value = "";
-  $("#cp-error").hidden = true;
-  $("#cp-success").hidden = true;
+  $("#pref-theme").value = getThemePref();
   syncPrefCheckboxes();
   $("#pref-status").hidden = true;
   $("#pref-error").hidden = true;
   showView("account");
+}
+
+// Change-password now lives in a dialog (opened from the Settings button) rather
+// than inline on the page.
+function openChangePassword() {
+  $("#cp-current").value = "";
+  $("#cp-new").value = "";
+  $("#cp-new2").value = "";
+  $("#cp-error").hidden = true;
+  $("#cp-overlay").hidden = false;
+  setTimeout(() => $("#cp-current").focus(), 40);
+}
+function closeChangePassword() {
+  $("#cp-overlay").hidden = true;
 }
 
 function openIphone() {
@@ -1386,9 +1535,7 @@ async function handleChangePassword(event) {
   const next = $("#cp-new").value;
   const next2 = $("#cp-new2").value;
   const errEl = $("#cp-error");
-  const okEl = $("#cp-success");
   errEl.hidden = true;
-  okEl.hidden = true;
   const showErr = (msg) => {
     errEl.textContent = msg;
     errEl.hidden = false;
@@ -1402,10 +1549,8 @@ async function handleChangePassword(event) {
   try {
     await api.changePassword(current, next); // server re-issues the session cookie
     hideLoading();
-    $("#cp-current").value = "";
-    $("#cp-new").value = "";
-    $("#cp-new2").value = "";
-    okEl.hidden = false;
+    closeChangePassword();
+    showToast("Password updated.");
     log.info("change-password: success");
   } catch (err) {
     hideLoading();
@@ -1594,10 +1739,44 @@ function wireEvents() {
       if (li) navigate({ view: "detail", kind: state.listKind, id: li.dataset.id });
     }
   };
+  // Right-click a row to open a context menu (Open / Delete).
+  const onListContext = (e) => {
+    const li = e.target.closest("li[data-id]");
+    if (!li) return;
+    e.preventDefault();
+    openItemMenu(e.clientX, e.clientY, state.listKind, li.dataset.id);
+  };
   for (const listEl of [$("#list-items"), $("#list-someday-items")]) {
     listEl.addEventListener("click", onListClick);
     listEl.addEventListener("keydown", onListKeydown);
+    listEl.addEventListener("contextmenu", onListContext);
   }
+
+  // Context-menu actions + dismissal (outside click, another right-click, Esc, scroll).
+  $("#item-menu").addEventListener("click", (e) => {
+    const opt = e.target.closest(".context-menu-item");
+    if (!opt || !itemMenuTarget) return;
+    const { kind, id } = itemMenuTarget;
+    const act = opt.dataset.act;
+    closeItemMenu();
+    if (act === "open") navigate({ view: "detail", kind, id });
+    else if (act === "delete") handleDelete(kind, id, { view: "list", kind });
+  });
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest("#item-menu")) closeItemMenu();
+  });
+  document.addEventListener("contextmenu", (e) => {
+    // A right-click on a row reopens/repositions via the row handler above; a
+    // right-click anywhere else dismisses the menu.
+    if (e.target.closest("#item-menu")) return;
+    if (e.target.closest("#list-items") || e.target.closest("#list-someday-items")) return;
+    closeItemMenu();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeItemMenu();
+  });
+  window.addEventListener("scroll", closeItemMenu, true);
+  window.addEventListener("resize", closeItemMenu);
 
   // Detail view actions.
   $("#detail-back").addEventListener("click", () => goBack({ view: "list", kind: state.detailKind }));
@@ -1619,18 +1798,39 @@ function wireEvents() {
     });
   }
 
-  // Custom category dropdown: the trigger opens the menu; options set the selection.
+  // Custom category dropdown: the trigger opens the menu; options set the
+  // selection, while "+ Add new category…" opens the new-category dialog.
   $("#create-category").addEventListener("click", () => toggleCategoryMenu());
   $("#cat-select-menu").addEventListener("click", (e) => {
     const opt = e.target.closest(".filter-opt");
     if (!opt) return;
-    setCategorySelection(opt.dataset.value);
     closeCategoryMenu();
+    if (opt.dataset.value === "__new__") openCatNewDialog();
+    else setCategorySelection(opt.dataset.value);
   });
   document.addEventListener("click", (e) => {
     if ($("#cat-select-menu").hidden) return;
     if (e.target.closest("#cat-select-wrap")) return;
     closeCategoryMenu();
+  });
+
+  // New-category dialog: name + color picker (defaults to an unused color).
+  $("#catnew-add").addEventListener("click", confirmCatNew);
+  $("#catnew-cancel").addEventListener("click", closeCatNewDialog);
+  $("#catnew-overlay").addEventListener("click", (e) => {
+    if (e.target.id === "catnew-overlay") closeCatNewDialog();
+  });
+  $("#catnew-name").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.isComposing) {
+      e.preventDefault();
+      confirmCatNew();
+    }
+  });
+  $("#catnew-colors").addEventListener("click", (e) => {
+    const sw = e.target.closest(".cat-swatch");
+    if (!sw) return;
+    catNewColor = sw.dataset.color;
+    buildCatNewColors();
   });
 
   // Category color picker: swatch button opens a palette of preset colors.
@@ -1639,6 +1839,8 @@ function wireEvents() {
     const sw = e.target.closest(".cat-swatch");
     if (!sw) return;
     setCatColor(sw.dataset.color);
+    // Keep the dropdown's color dot in sync for a pending new category.
+    if (getCategoryValue() === "__new__") $("#cat-select-dot").style.background = sw.dataset.color;
     closeCatColorMenu();
   });
   document.addEventListener("click", (e) => {
@@ -1668,14 +1870,33 @@ function wireEvents() {
   $("#sidebar-about").addEventListener("click", () => navigate({ view: "about" }));
   $("#home-info").addEventListener("click", () => navigate({ view: "about" }));
 
-  // Account screen.
+  // Settings screen.
   $("#home-account").addEventListener("click", () => navigate({ view: "account" }));
   $("#account-back").addEventListener("click", () => goBack({ view: "home" }));
-  $("#change-password-form").addEventListener("submit", handleChangePassword);
+  $("#pref-theme").addEventListener("change", (e) => setThemePref(e.target.value));
   $("#pref-daily").addEventListener("change", savePreferences);
   $("#pref-weekly").addEventListener("change", savePreferences);
   $("#pref-weekly-day").addEventListener("change", savePreferences);
   $("#account-logout").addEventListener("click", handleLogout);
+
+  // Change-password dialog (opened from the Settings button).
+  $("#account-change-password").addEventListener("click", openChangePassword);
+  $("#cp-cancel").addEventListener("click", closeChangePassword);
+  $("#cp-overlay").addEventListener("click", (e) => {
+    if (e.target.id === "cp-overlay") closeChangePassword();
+  });
+  $("#change-password-form").addEventListener("submit", handleChangePassword);
+
+  // When in "auto" and the OS scheme flips, the page restyles natively via CSS;
+  // this keeps the browser-chrome color in step too.
+  if (window.matchMedia) {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onScheme = () => {
+      if (getThemePref() === "auto") applyTheme("auto");
+    };
+    if (mq.addEventListener) mq.addEventListener("change", onScheme);
+    else if (mq.addListener) mq.addListener(onScheme);
+  }
 
   // iPhone integration page (reached from Account).
   $("#account-iphone").addEventListener("click", () => navigate({ view: "iphone" }));
@@ -1744,6 +1965,10 @@ setUnauthorizedHandler(() => {
 
 async function boot() {
   log.info("Carebeary client booting");
+  // Re-apply the saved theme now the document is fully parsed. The page theme is
+  // already correct from the inline <head> script + CSS; this mainly resyncs the
+  // browser-chrome color using matchMedia (reliable here, unlike at <head> time).
+  applyTheme(getThemePref());
   // Flag installed (standalone / Add-to-Home-Screen) launches so the home screen
   // can use a static full-screen height (avoids the iOS standalone launch gap).
   if (navigator.standalone === true || (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches)) {

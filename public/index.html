@@ -1,0 +1,814 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1"
+    />
+    <meta name="theme-color" content="#fff8e8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0c1c1b" media="(prefers-color-scheme: dark)" />
+    <meta name="color-scheme" content="light dark" />
+    <!-- iOS standalone / future WKWebView hosting -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Carebeary" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/assets/images/favicon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/assets/images/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <title>Carebeary</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700&family=Poppins:ital,wght@0,500;0,600;0,700;0,800;1,500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/css/theme.css" />
+  </head>
+  <body>
+    <!-- Reusable SVG icon set (hand-drawn, no external assets) -->
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true" focusable="false">
+      <symbol id="icon-dorje" viewBox="0 0 64 64">
+        <g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="32" cy="32" r="5" fill="currentColor" stroke="none" />
+          <g>
+            <path d="M37 32 H44" />
+            <circle cx="47" cy="32" r="3" />
+            <path d="M50 26 V38 M50 26 H58 M50 32 H59 M50 38 H58" />
+          </g>
+          <g transform="rotate(90 32 32)">
+            <path d="M37 32 H44" />
+            <circle cx="47" cy="32" r="3" />
+            <path d="M50 26 V38 M50 26 H58 M50 32 H59 M50 38 H58" />
+          </g>
+          <g transform="rotate(180 32 32)">
+            <path d="M37 32 H44" />
+            <circle cx="47" cy="32" r="3" />
+            <path d="M50 26 V38 M50 26 H58 M50 32 H59 M50 38 H58" />
+          </g>
+          <g transform="rotate(270 32 32)">
+            <path d="M37 32 H44" />
+            <circle cx="47" cy="32" r="3" />
+            <path d="M50 26 V38 M50 26 H58 M50 32 H59 M50 38 H58" />
+          </g>
+        </g>
+      </symbol>
+      <symbol id="icon-wheel" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+          <circle cx="12" cy="12" r="9" />
+          <circle cx="12" cy="12" r="2.4" />
+          <line x1="12" y1="3" x2="12" y2="21" />
+          <line x1="3" y1="12" x2="21" y2="12" />
+          <line x1="5.64" y1="5.64" x2="18.36" y2="18.36" />
+          <line x1="18.36" y1="5.64" x2="5.64" y2="18.36" />
+        </g>
+      </symbol>
+      <symbol id="icon-actions" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 6h11M9 12h11M9 18h11" />
+          <path d="M3.5 6l1 1 2-2" />
+          <path d="M3.5 12l1 1 2-2" />
+          <path d="M3.5 18l1 1 2-2" />
+        </g>
+      </symbol>
+      <symbol id="icon-projects" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3l9 5-9 5-9-5 9-5z" />
+          <path d="M3 13l9 5 9-5" />
+        </g>
+      </symbol>
+      <symbol id="icon-plus" viewBox="0 0 24 24">
+        <path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M12 5v14M5 12h14" />
+      </symbol>
+      <symbol id="icon-nib" viewBox="0 0 24 24">
+        <g fill="currentColor">
+          <circle cx="9" cy="6" r="1.6" /><circle cx="15" cy="6" r="1.6" />
+          <circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" />
+          <circle cx="9" cy="18" r="1.6" /><circle cx="15" cy="18" r="1.6" />
+        </g>
+      </symbol>
+      <symbol id="icon-trash" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 7h16" />
+          <path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+          <path d="M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13" />
+          <path d="M10 11v6M14 11v6" />
+        </g>
+      </symbol>
+      <symbol id="icon-back" viewBox="0 0 24 24">
+        <path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M15 5l-7 7 7 7" />
+      </symbol>
+      <symbol id="icon-filter" viewBox="0 0 24 24">
+        <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 6h16M7 12h10M10 18h4" />
+      </symbol>
+      <symbol id="icon-edit" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 20h4L18 10l-4-4L4 16z" />
+          <path d="M13.5 6.5l4 4" />
+        </g>
+      </symbol>
+      <symbol id="icon-note" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+          <path d="M5 7h14M5 12h14M5 17h9" />
+        </g>
+      </symbol>
+      <symbol id="icon-logout" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2v-2" />
+          <path d="M10 12h11M18 9l3 3-3 3" />
+        </g>
+      </symbol>
+      <symbol id="icon-review" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="5" y="4" width="14" height="17" rx="2" />
+          <path d="M9 4h6v2.5H9z" />
+          <path d="M8.4 12.4l1.6 1.6 3.2-3.4" />
+          <path d="M8.5 17.5h4" />
+        </g>
+      </symbol>
+      <symbol id="icon-info" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 11v5" />
+          <circle cx="12" cy="7.7" r="0.6" fill="currentColor" stroke="none" />
+        </g>
+      </symbol>
+      <symbol id="icon-gear" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3.2" />
+          <path d="M19.4 13a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </g>
+      </symbol>
+    </svg>
+
+    <main id="app">
+      <!-- Desktop-only persistent sidebar (shown when signed in on wide screens) -->
+      <nav id="sidebar" class="sidebar" aria-label="Primary">
+        <button class="sidebar-brand" data-nav="home" aria-label="Home">
+          <img src="/assets/images/mark.png" width="40" height="40" alt="" />
+          <span class="sidebar-brand-text">
+            <span class="sidebar-brand-name">Carebeary<sup class="brand-gtd">GTD</sup></span>
+            <span class="brand-tag">mind like water</span>
+          </span>
+        </button>
+        <div class="sidebar-links">
+          <button class="sidebar-link" data-section="actions" data-nav="list" data-kind="actions">
+            <svg aria-hidden="true"><use href="#icon-actions" /></svg><span>Actions</span>
+          </button>
+          <button class="sidebar-link" data-section="projects" data-nav="list" data-kind="projects">
+            <svg aria-hidden="true"><use href="#icon-projects" /></svg><span>Projects</span>
+          </button>
+          <button class="sidebar-link" data-section="review" id="sidebar-review">
+            <svg aria-hidden="true"><use href="#icon-review" /></svg><span>Review</span>
+          </button>
+          <button class="sidebar-link sidebar-link-new" data-section="new" data-nav="create" data-kind="actions">
+            <svg aria-hidden="true"><use href="#icon-plus" /></svg><span>New item</span>
+          </button>
+        </div>
+        <div class="sidebar-foot">
+          <button class="sidebar-link" data-section="about" id="sidebar-about">
+            <svg aria-hidden="true"><use href="#icon-info" /></svg><span>What is GTD?</span>
+          </button>
+          <button class="sidebar-link" data-section="account" id="sidebar-account">
+            <svg aria-hidden="true"><use href="#icon-gear" /></svg><span>Account</span>
+          </button>
+          <button class="sidebar-link" id="sidebar-logout">
+            <svg aria-hidden="true"><use href="#icon-logout" /></svg><span>Sign out</span>
+          </button>
+        </div>
+      </nav>
+
+      <!-- HOME / ABOUT (public landing + signed-in info: one page) -->
+      <section id="view-about" class="view" hidden>
+        <header class="topbar about-topbar">
+          <button class="icon-btn" id="about-back-top" aria-label="Back">
+            <svg aria-hidden="true"><use href="#icon-back" /></svg>
+          </button>
+          <button class="icon-btn home-btn" data-home aria-label="Home">
+            <img src="/assets/images/mark.png" width="30" height="30" alt="" />
+          </button>
+          <h1 class="topbar-title">About</h1>
+          <span class="icon-btn-spacer" aria-hidden="true"></span>
+          <span class="icon-btn-spacer" aria-hidden="true"></span>
+        </header>
+        <div class="landing-wrap about-wrap">
+          <img class="brand-mark" src="/assets/images/logo.png" width="132" height="132" alt="" />
+          <h1 class="brand-title">Carebeary<sup class="brand-gtd">GTD</sup></h1>
+          <p class="brand-slogan">A place to bear your cares</p>
+
+          <div class="landing-actions about-auth" id="about-auth">
+            <button class="btn btn-primary btn-block btn-tall" data-go="signup">Create your account</button>
+            <button class="btn btn-ghost btn-block" data-go="login">I already have an account</button>
+          </div>
+
+          <div class="about-doc">
+            <h2>About GTD</h2>
+            <p>Conceived by David Allen, Getting Things Done (GTD) is a simple system to help work with one&rsquo;s needs and desires. Some might consider such a system to be a &ldquo;productivity aid&rdquo;, but this is not the point of GTD. <em>&ldquo;Mind like water,&rdquo;</em> is Allen&rsquo;s description of the experiential result of embracing such a system. By this he means: being in a state which is relaxed, clear, focused, with appropriately full attention on whatever is at hand, while still remaining in emotional contact with all that one cares about. In short, &ldquo;mind like water&rdquo; might describe the experience of being in touch with your cares, but without them &ldquo;occupying&rdquo; you while you remain with what is contextually apt.</p>
+            
+            <p>To accomplish such a state, one first <strong><em>captures</em></strong> and clarifies ideas, desires, obligations, etc. That is, one records and organizes <em>all</em> of one&rsquo;s unfinished projects or todo items. Until captured, these are considered &ldquo;open loops&rdquo; in the parlance of GTD. The purpose of capturing these items (on lists, notes, calendar items, whatever is appropriate) is that, once you have sufficient faith in your reliability in working with such a system, capturing such an item effectively allows you to relax about it, without worry of it &ldquo;falling through the cracks.&rdquo;</p>
+            
+            <p>Additionally one must regularly <strong><em>reflect</em></strong> on whatever has been captured. That is, one must keep in touch with all that one cares about on an embodied, emotional level. This can be facilitated by scheduled daily refreshers, and weekly reviews. These reviews might involve dropping items that one has decided that they do not care enough about to ever tackle, or determining a &ldquo;next concrete action&rdquo; that one can take for a long-term project, etc. The refreshers and reviews serve to help consolidate and clarify one&rsquo;s cares (for example by extracting actually engageable "next actions" from projects that are otherwise only abstract wishes), effectively pacifying general worry around forgetting about what matters.</p>
+            
+            <p>Finally one must <strong><em>engage</em></strong> with possible next actions. At the most basic level, captured GTD items fall into two categories: *projects* and *next actions*. Projects are not things that you are able to &ldquo;do&rdquo; but rather, they are outcomes that you desire. &ldquo;Build a house,&rdquo; is not actually a doable action. Instead, in addition to a project, you would have a &ldquo;next physical action&rdquo; associated with it (in this case, perhaps &ldquo;buy wood &amp; nails&rdquo;). So you engage with next actions. Some next actions might be complete in and of themselves, while others are the next action for some captured project. Some projects don&rsquo;t yet have a next action captured, but that can be revisited during the regular reflection. Generally one picks a next action to engage with that is congruent with one&rsquo;s context, available time, and energy level. I.e.: You do now what is appropriate to do now. Eventually this becomes intuitive and spontaneous.</p>
+
+            <h2>About Carebeary</h2>
+            <p>Carebeary is an attempt at a free, minimal desktop &amp; mobile app to help one embrace GTD. Its UI and features are straightforward:</p>
+            <ul>
+              <li>Capture <strong><em>projects</em></strong> &amp; <strong><em>next actions</em></strong> separately:
+                <ul>
+                  <li>Allow drag-and-drop ordering for clarity</li>
+                  <li>Optionally categorize (allows color-coding)</li>
+                  <li>Optionally add markdown notes</li>
+                </ul>
+              </li>
+              <li>Review:
+                <ul>
+                  <li>Daily summary emails (daily reflection)</li>
+                  <li>Weekly interactive review: click through projects one at a time while tweaking next actions (weekly clarification)</li>
+                </ul>
+              </li>
+            </ul>
+            <p>That&rsquo;s about it. <a href="mailto:bill@orbit.org">I will consider feature requests</a>, but would like to keep it somewhat simple.</p>
+
+            <h2>About me</h2>
+            <p>I have a wife and two young children. I am a software developer. <a href="https://logidelic.substack.com/" target="_blank" rel="noopener noreferrer">I am a practitioner</a>. I learned about GTD from the <a href="https://www.evolvingground.org/" target="_blank" rel="noopener noreferrer">Evolving Ground</a> community of practice where it is <a href="https://www.youtube.com/watch?v=DZIfHqcNs-Q" target="_blank" rel="noopener noreferrer">sometimes</a> <a href="https://www.youtube.com/watch?v=z2oNDxZ-dl4" target="_blank" rel="noopener noreferrer">discussed</a>.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- LOGIN -->
+      <section id="view-login" class="view" hidden>
+        <div class="auth-wrap">
+          <img class="brand-mark" src="/assets/images/logo.png" width="96" height="96" alt="" />
+          <h1 class="brand-title">Welcome back</h1>
+          <p class="brand-sub">Sign in to bear your cares</p>
+          <form id="login-form" autocomplete="on">
+            <input
+              id="login-email"
+              class="field"
+              type="email"
+              inputmode="email"
+              placeholder="Email"
+              autocomplete="username"
+              aria-label="Email"
+            />
+            <input
+              id="login-password"
+              class="field"
+              type="password"
+              placeholder="Password"
+              autocomplete="current-password"
+              aria-label="Password"
+            />
+            <p id="login-error" class="form-error" role="alert" hidden></p>
+            <button type="submit" class="btn btn-primary btn-block btn-tall">Sign in</button>
+          </form>
+          <div id="login-resend" class="auth-note" hidden>
+            <p>Still need to confirm your email?</p>
+            <button type="button" class="btn btn-ghost btn-block" id="login-resend-btn">
+              Resend confirmation email
+            </button>
+          </div>
+          <p class="auth-switch"><a href="/forgot">Forgot your password?</a></p>
+          <p class="auth-switch">New here? <a href="/signup">Create an account</a></p>
+        </div>
+      </section>
+
+      <!-- FORGOT PASSWORD -->
+      <section id="view-forgot" class="view" hidden>
+        <div class="auth-wrap">
+          <img class="brand-mark" src="/assets/images/logo.png" width="96" height="96" alt="" />
+          <div id="forgot-form-block">
+            <h1 class="brand-title">Reset your password</h1>
+            <p class="brand-sub">Enter your email and we'll send you a reset link.</p>
+            <form id="forgot-form" autocomplete="on">
+              <input
+                id="forgot-email"
+                class="field"
+                type="email"
+                inputmode="email"
+                placeholder="Email"
+                autocomplete="username"
+                aria-label="Email"
+              />
+              <p id="forgot-error" class="form-error" role="alert" hidden></p>
+              <button type="submit" class="btn btn-primary btn-block btn-tall">Send reset link</button>
+            </form>
+            <p class="auth-switch"><a href="/login">Back to sign in</a></p>
+          </div>
+          <div id="forgot-done-block" hidden>
+            <h1 class="brand-title">Check your email</h1>
+            <p class="brand-sub">
+              If an account exists for <strong id="forgot-done-email"></strong>, we've sent a link to
+              reset its password. The link expires in 1 hour.
+            </p>
+            <button class="btn btn-primary btn-block btn-tall" data-go="login">Back to sign in</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- SIGNUP -->
+      <section id="view-signup" class="view" hidden>
+        <div class="auth-wrap">
+          <img class="brand-mark" src="/assets/images/logo.png" width="96" height="96" alt="" />
+          <div id="signup-form-block">
+            <h1 class="brand-title">Create your account</h1>
+            <p class="brand-sub">A place to bear your cares</p>
+            <form id="signup-form" autocomplete="on">
+              <input
+                id="signup-email"
+                class="field"
+                type="email"
+                inputmode="email"
+                placeholder="Email"
+                autocomplete="username"
+                aria-label="Email"
+              />
+              <input
+                id="signup-password"
+                class="field"
+                type="password"
+                placeholder="Password (8+ characters)"
+                autocomplete="new-password"
+                aria-label="Password"
+              />
+              <input
+                id="signup-password2"
+                class="field"
+                type="password"
+                placeholder="Confirm password"
+                autocomplete="new-password"
+                aria-label="Confirm password"
+              />
+              <p id="signup-error" class="form-error" role="alert" hidden></p>
+              <button type="submit" class="btn btn-primary btn-block btn-tall">Create account</button>
+            </form>
+            <p class="auth-switch">Already registered? <a href="/login">Sign in</a></p>
+          </div>
+          <div id="signup-done-block" hidden>
+            <h1 class="brand-title">Check your email</h1>
+            <p class="brand-sub">
+              We've sent a confirmation link to <strong id="signup-done-email"></strong>. Open it to
+              activate your account, then sign in.
+            </p>
+            <button class="btn btn-primary btn-block btn-tall" data-go="login">Go to sign in</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- HOME -->
+      <section id="view-home" class="view" hidden>
+        <header class="topbar topbar-home">
+          <img class="topbar-mark" src="/assets/images/mark.png" width="40" height="40" alt="" />
+          <h1 class="topbar-title topbar-brand">
+            <span class="brand-name">Carebeary<sup class="brand-gtd">GTD</sup></span>
+            <span class="brand-tag">mind like water</span>
+          </h1>
+          <button class="icon-btn" id="home-account" aria-label="Account" title="Account">
+            <svg aria-hidden="true"><use href="#icon-gear" /></svg>
+          </button>
+        </header>
+        <div class="home-grid">
+          <button class="tile tile-actions" data-nav="list" data-kind="actions">
+            <img class="tile-icon" src="/assets/images/icon-actions.png" width="72" height="72" alt="" />
+            <span class="tile-text">
+              <span class="tile-label">Actions</span>
+              <span class="tile-sub">Next actions you can engage</span>
+              <span class="tile-eg">ex. Scrub toilet</span>
+            </span>
+          </button>
+          <button class="tile tile-projects" data-nav="list" data-kind="projects">
+            <img class="tile-icon" src="/assets/images/icon-projects.png" width="72" height="72" alt="" />
+            <span class="tile-text">
+              <span class="tile-label">Projects</span>
+              <span class="tile-sub">Desired outcomes you are commited to</span>
+              <span class="tile-eg">ex. Family harmony</span>
+            </span>
+          </button>
+          <button class="tile tile-new" data-nav="create" data-kind="actions">
+            <img class="tile-icon" src="/assets/images/icon-new.png" width="72" height="72" alt="" />
+            <span class="tile-text">
+              <span class="tile-label">New</span>
+            </span>
+          </button>
+        </div>
+        <div class="home-secondary">
+          <button class="home-review" id="home-review">
+            <svg aria-hidden="true"><use href="#icon-review" /></svg>
+            <span>Review projects</span>
+          </button>
+        </div>
+        <button class="home-info" id="home-info" aria-label="What is GTD?" title="What is GTD?">
+          <svg aria-hidden="true"><use href="#icon-info" /></svg>
+        </button>
+      </section>
+
+      <!-- LIST -->
+      <section id="view-list" class="view" hidden>
+        <header class="topbar">
+          <button class="icon-btn" data-nav="home" aria-label="Back">
+            <svg aria-hidden="true"><use href="#icon-back" /></svg>
+          </button>
+          <button class="icon-btn home-btn" data-home aria-label="Home">
+            <img src="/assets/images/mark.png" width="30" height="30" alt="" />
+          </button>
+          <h1 class="topbar-title" id="list-title">Actions</h1>
+          <div class="filter-wrap">
+            <button class="icon-btn" id="list-filter" aria-label="Filter by category" aria-haspopup="true" aria-expanded="false">
+              <svg aria-hidden="true"><use href="#icon-filter" /></svg>
+            </button>
+            <div class="filter-menu" id="list-filter-menu" role="menu" hidden></div>
+          </div>
+          <button class="icon-btn" id="list-create" aria-label="Create">
+            <svg aria-hidden="true"><use href="#icon-plus" /></svg>
+          </button>
+        </header>
+        <ul id="list-items" class="item-list"></ul>
+        <section id="list-someday" class="someday-section" hidden aria-label="Someday / maybe">
+          <h2 class="someday-heading">Someday / maybe</h2>
+          <ul id="list-someday-items" class="item-list"></ul>
+        </section>
+        <p id="list-empty" class="empty-note" hidden>
+          Nothing here yet. Tap <strong>+</strong> to add your first item.
+        </p>
+      </section>
+
+      <!-- CREATE -->
+      <section id="view-create" class="view" hidden>
+        <header class="topbar">
+          <button class="icon-btn" id="create-back" aria-label="Back">
+            <svg aria-hidden="true"><use href="#icon-back" /></svg>
+          </button>
+          <button class="icon-btn home-btn" data-home aria-label="Home">
+            <img src="/assets/images/mark.png" width="30" height="30" alt="" />
+          </button>
+          <div class="segmented topbar-segmented" id="create-segmented" role="tablist" aria-label="Item type">
+            <button type="button" class="segment is-active" data-type="actions" role="tab">Action</button>
+            <button type="button" class="segment" data-type="projects" role="tab">Project</button>
+          </div>
+        </header>
+
+        <form id="create-form" class="create-form">
+          <div class="create-scroll">
+            <input
+              id="create-title"
+              class="field field-title"
+              type="text"
+              placeholder="Physical action?"
+              aria-label="Name"
+            />
+
+            <label class="field-label" for="create-description">Notes (optional)</label>
+            <textarea
+              id="create-description"
+              class="field field-desc"
+              rows="4"
+              placeholder="Add any extra detail, notes, or context (markdown supported)..."
+              aria-label="Notes"
+            ></textarea>
+
+            <label class="field-label">Category (optional)</label>
+            <div class="category-row">
+              <div class="cat-select-wrap" id="cat-select-wrap">
+                <button
+                  type="button"
+                  id="create-category"
+                  class="field cat-select is-empty"
+                  aria-haspopup="true"
+                  aria-expanded="false"
+                  data-value=""
+                >
+                  <span class="cat-select-dot" id="cat-select-dot" hidden></span>
+                  <span class="cat-select-label" id="cat-select-label">None</span>
+                </button>
+                <div class="cat-select-menu" id="cat-select-menu" role="menu" hidden></div>
+              </div>
+              <div class="cat-color-wrap" id="cat-color-wrap" hidden>
+                <button
+                  type="button"
+                  id="create-cat-color"
+                  class="cat-color"
+                  aria-label="Choose category color"
+                  aria-haspopup="true"
+                  title="Category color (shared by all items in this category)"
+                ></button>
+                <div class="cat-color-menu" id="cat-color-menu" role="menu" hidden></div>
+              </div>
+            </div>
+            <input
+              id="create-new-category"
+              class="field"
+              type="text"
+              placeholder="New category name"
+              aria-label="New category name"
+              hidden
+            />
+
+            <label class="check-row" id="create-someday-row" hidden>
+              <input type="checkbox" id="create-someday" />
+              <span class="check-text">
+                <span class="check-title">Someday / maybe</span>
+                <span class="check-sub">Park this project for later. It moves to its own section, out of your active list.</span>
+              </span>
+            </label>
+            <p id="create-error" class="form-error" role="alert" hidden></p>
+          </div>
+
+          <div class="create-footer" id="create-footer">
+            <button type="submit" class="btn btn-primary btn-block btn-tall" id="create-submit">
+              Add
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <!-- DETAIL -->
+      <section id="view-detail" class="view" hidden>
+        <header class="topbar">
+          <button class="icon-btn" id="detail-back" aria-label="Back">
+            <svg aria-hidden="true"><use href="#icon-back" /></svg>
+          </button>
+          <button class="icon-btn home-btn" data-home aria-label="Home">
+            <img src="/assets/images/mark.png" width="30" height="30" alt="" />
+          </button>
+          <h1 class="topbar-title" id="detail-kind">Action</h1>
+          <span class="icon-btn-spacer" aria-hidden="true"></span>
+          <button class="icon-btn" id="detail-edit" aria-label="Edit">
+            <svg aria-hidden="true"><use href="#icon-edit" /></svg>
+          </button>
+        </header>
+
+        <div class="detail-scroll">
+          <h2 class="detail-title" id="detail-title"></h2>
+          <span class="item-cat detail-cat" id="detail-cat" hidden></span>
+
+          <div class="detail-block" id="detail-note-block">
+            <div class="field-label">Notes</div>
+            <div class="detail-description" id="detail-description"></div>
+          </div>
+
+          <dl class="detail-dates" id="detail-dates"></dl>
+
+          <div class="detail-actions">
+            <button class="btn btn-primary btn-block btn-tall" id="detail-edit-btn">Edit</button>
+            <button class="btn btn-danger btn-block" id="detail-delete-btn">Delete</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- REVIEW -->
+      <section id="view-review" class="view" hidden>
+        <header class="topbar">
+          <button class="icon-btn" id="review-back" aria-label="Back">
+            <svg aria-hidden="true"><use href="#icon-back" /></svg>
+          </button>
+          <button class="icon-btn home-btn" data-home aria-label="Home">
+            <img src="/assets/images/mark.png" width="30" height="30" alt="" />
+          </button>
+          <h1 class="topbar-title">Review projects</h1>
+          <span class="icon-btn-spacer" aria-hidden="true"></span>
+          <span class="icon-btn-spacer" aria-hidden="true"></span>
+        </header>
+
+        <div class="review-scroll">
+          <div class="review-split">
+            <div class="review-main">
+              <div class="review-progress" id="review-progress" hidden>
+                <div class="review-progress-track"><span id="review-progress-fill"></span></div>
+                <div class="review-progress-text" id="review-progress-text"></div>
+              </div>
+
+              <article class="review-card" id="review-card" hidden>
+                <span class="item-cat review-cat" id="review-cat" hidden></span>
+                <h2 class="review-project-title" id="review-project-title"></h2>
+
+                <div class="detail-block" id="review-note-block">
+                  <div class="field-label">Notes</div>
+                  <div class="detail-description" id="review-description"></div>
+                </div>
+
+                <dl class="detail-dates review-meta" id="review-meta"></dl>
+
+                <label class="check-row review-someday">
+                  <input type="checkbox" id="review-someday" />
+                  <span class="check-text">
+                    <span class="check-title">Someday / maybe</span>
+                    <span class="check-sub">Defer this project out of your active list.</span>
+                  </span>
+                </label>
+
+                <div class="review-actions">
+                  <button class="btn btn-primary btn-tall" id="review-ok">Looks good &mdash; next</button>
+                  <div class="review-actions-row">
+                    <button class="btn btn-ghost" id="review-edit">Edit</button>
+                    <button class="btn btn-danger" id="review-delete">Delete</button>
+                  </div>
+                </div>
+
+                <div class="review-nav">
+                  <button class="btn btn-ghost btn-sm" id="review-prev">&larr; Previous</button>
+                  <button class="btn btn-ghost btn-sm" id="review-skip">Skip &rarr;</button>
+                </div>
+              </article>
+
+              <div class="review-done" id="review-done" hidden>
+                <img class="review-done-mark" src="/assets/images/mark.png" width="92" height="92" alt="" />
+                <h2 class="review-done-title" id="review-done-title">Review complete</h2>
+                <p class="review-done-text" id="review-done-text"></p>
+                <div class="review-done-actions">
+                  <button class="btn btn-primary btn-tall btn-block" id="review-restart" hidden>Review again</button>
+                  <button class="btn btn-ghost btn-block" id="review-done-projects">Go to projects</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Desktop-only: inline-editable Next Actions alongside the review -->
+            <aside class="review-side" id="review-side" aria-label="Next actions">
+              <div class="review-side-head">
+                <h2 class="review-side-title">Next Actions</h2>
+                <span class="review-side-count" id="review-actions-count"></span>
+              </div>
+              <form class="review-add" id="review-add-form" autocomplete="off">
+                <input class="review-add-input" id="review-add-input" type="text" placeholder="Add a next action&hellip;" aria-label="New next action" />
+                <button class="btn btn-primary review-add-btn" type="submit">Add</button>
+              </form>
+              <ul class="review-actions-list" id="review-actions-list"></ul>
+              <p class="review-actions-empty" id="review-actions-empty" hidden>No next actions yet &mdash; add one above.</p>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <!-- ACCOUNT -->
+      <section id="view-account" class="view" hidden>
+        <header class="topbar">
+          <button class="icon-btn" id="account-back" aria-label="Back">
+            <svg aria-hidden="true"><use href="#icon-back" /></svg>
+          </button>
+          <button class="icon-btn home-btn" data-home aria-label="Home">
+            <img src="/assets/images/mark.png" width="30" height="30" alt="" />
+          </button>
+          <h1 class="topbar-title">Account</h1>
+          <span class="icon-btn-spacer" aria-hidden="true"></span>
+          <span class="icon-btn-spacer" aria-hidden="true"></span>
+        </header>
+
+        <div class="detail-scroll">
+          <div class="account-id">
+            <div class="field-label">Signed in as</div>
+            <div class="account-email" id="account-email"></div>
+          </div>
+
+          <div class="detail-block">
+            <div class="field-label">Email summaries</div>
+            <label class="check-row">
+              <input type="checkbox" id="pref-daily" />
+              <span class="check-text">
+                <span class="check-title">Send daily summary email</span>
+                <span class="check-sub">A gentle daily digest of your actions and projects.</span>
+              </span>
+            </label>
+            <label class="check-row">
+              <input type="checkbox" id="pref-weekly" />
+              <span class="check-text">
+                <span class="check-title">Send weekly review email</span>
+                <span class="check-sub">A weekly nudge to review your projects, all in one place.</span>
+              </span>
+            </label>
+            <select id="pref-weekly-day" class="field pref-day-select" aria-label="Weekly review email day">
+              <option value="Mon">Monday morning</option>
+              <option value="Tue">Tuesday morning</option>
+              <option value="Wed">Wednesday morning</option>
+              <option value="Thu">Thursday morning</option>
+              <option value="Fri">Friday morning</option>
+              <option value="Sat">Saturday morning</option>
+              <option value="Sun">Sunday morning</option>
+            </select>
+            <p id="pref-status" class="form-success" role="status" hidden>Saved.</p>
+            <p id="pref-error" class="form-error" role="alert" hidden></p>
+          </div>
+
+          <div class="detail-block">
+            <button class="btn btn-ghost btn-block" id="account-iphone">iPhone integration info</button>
+          </div>
+
+          <div class="detail-block">
+            <div class="field-label">Change password</div>
+            <form id="change-password-form" autocomplete="off">
+              <input
+                id="cp-current"
+                class="field"
+                type="password"
+                placeholder="Current password"
+                autocomplete="current-password"
+                aria-label="Current password"
+              />
+              <input
+                id="cp-new"
+                class="field"
+                type="password"
+                placeholder="New password (8+ characters)"
+                autocomplete="new-password"
+                aria-label="New password"
+              />
+              <input
+                id="cp-new2"
+                class="field"
+                type="password"
+                placeholder="Confirm new password"
+                autocomplete="new-password"
+                aria-label="Confirm new password"
+              />
+              <p id="cp-error" class="form-error" role="alert" hidden></p>
+              <p id="cp-success" class="form-success" role="status" hidden>Password updated.</p>
+              <button type="submit" class="btn btn-primary btn-block btn-tall">Update password</button>
+            </form>
+          </div>
+
+          <div class="detail-actions">
+            <button class="btn btn-danger btn-block" id="account-logout">Sign out</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- IPHONE INTEGRATION -->
+      <section id="view-iphone" class="view" hidden>
+        <header class="topbar">
+          <button class="icon-btn" id="iphone-back" aria-label="Back">
+            <svg aria-hidden="true"><use href="#icon-back" /></svg>
+          </button>
+          <button class="icon-btn home-btn" data-home aria-label="Home">
+            <img src="/assets/images/mark.png" width="30" height="30" alt="" />
+          </button>
+          <h1 class="topbar-title">iPhone setup</h1>
+          <span class="icon-btn-spacer" aria-hidden="true"></span>
+          <span class="icon-btn-spacer" aria-hidden="true"></span>
+        </header>
+
+        <div class="detail-scroll">
+          <div class="detail-block">
+            <div class="field-label">Add app icon to home screen</div>
+            <ul class="hint-steps">
+              <li>Open <strong>carebeary.com</strong> in Safari.</li>
+              <li>Tap the <strong>Share</strong> button (the square with an up-arrow).</li>
+              <li>Choose <strong>Add to Home Screen</strong>, then <strong>Add</strong>.</li>
+              <li>Opening it from that icon runs Carebeary full-screen &mdash; no Safari address bar.</li>
+              <li>Tip: to open straight to a new item, add the <strong>New item link</strong> (below) to your Home Screen instead.</li>
+            </ul>
+          </div>
+
+          <div class="detail-block">
+            <div class="field-label">Lock Screen widget</div>
+            <ul class="hint-steps">
+              <li>Open the <strong>Shortcuts</strong> app and tap <strong>+</strong> for a new shortcut.</li>
+              <li>Add the <strong>Open URL</strong> action and paste the <strong>New item link</strong> (below).</li>
+              <li>Tap the shortcut's icon to pick a <strong>glyph &amp; color</strong>, then name it.</li>
+              <li>On the Lock Screen: press &amp; hold &rarr; <strong>Customize</strong> &rarr; tap the widget area &rarr; add <strong>Shortcuts</strong> &rarr; choose your shortcut.</li>
+            </ul>
+          </div>
+
+          <div class="detail-block">
+            <div class="field-label">Home link</div>
+            <div class="copy-row">
+              <input id="homelink-url" class="field copy-field" type="text" readonly aria-label="Home link" />
+              <button type="button" class="btn btn-ghost copy-btn" id="homelink-copy">Copy</button>
+            </div>
+          </div>
+
+          <div class="detail-block">
+            <div class="field-label">New item link</div>
+            <div class="copy-row">
+              <input id="quicklink-url" class="field copy-field" type="text" readonly aria-label="New item link" />
+              <button type="button" class="btn btn-ghost copy-btn" id="quicklink-copy">Copy</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Confirm dialog -->
+    <div id="confirm-overlay" class="overlay" hidden>
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-text">
+        <p id="confirm-text" class="dialog-text">Delete this item?</p>
+        <div class="dialog-actions">
+          <button class="btn btn-ghost" id="confirm-cancel">Cancel</button>
+          <button class="btn btn-danger" id="confirm-ok">Delete</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Thinking / loading overlay -->
+    <div id="loading-overlay" class="overlay overlay-loading" hidden>
+      <img class="spinner" src="/assets/images/icon-wheel.png" width="72" height="72" alt="" />
+    </div>
+
+    <!-- Transient error toast -->
+    <div id="toast" class="toast" hidden></div>
+
+    <script src="/vendor/Sortable.min.js"></script>
+    <script src="/js/watermark.js"></script>
+    <script src="/js/external-links.js"></script>
+    <script type="module" src="/js/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,16 @@
+node_modules/
+
+# Local configuration with secrets (password, SMTP credentials)
+conf.json
+
+# Runtime data and backups
+data/
+
+# TLS material (self-signed certs are generated locally)
+certs/
+
+# Logs and OS cruft
+logs/
+*.log
+*.out
+.DS_Store

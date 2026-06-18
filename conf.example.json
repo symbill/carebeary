@@ -1,0 +1,27 @@
+{
+  "port": 8443,
+  "publicUrl": "https://carebeary.com",
+  "tls": {
+    "certPath": "",
+    "keyPath": ""
+  },
+  "dataDir": "data",
+  "corsOrigin": "",
+  "logFile": "",
+  "logLevel": "debug",
+  "email": {
+    "enabled": false,
+    "from": "Carebeary <carebeary@example.com>",
+    "sendHour": 7,
+    "timezone": "America/New_York",
+    "smtp": {
+      "name": "",
+      "host": "smtp.example.com",
+      "port": 587,
+      "secure": false,
+      "user": "smtp-username",
+      "pass": "smtp-password",
+      "tls": {}
+    }
+  }
+}

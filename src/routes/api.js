@@ -28,6 +28,16 @@ function parseCategory(body) {
   return { value: category };
 }
 
+// A required, non-empty category name (used by the category-management routes).
+function parseCategoryName(value) {
+  if (typeof value !== 'string' || value.trim() === '') return { error: 'a category name is required' };
+  const name = value.trim();
+  if (name.length > CATEGORY_MAX) return { error: `category must be <= ${CATEGORY_MAX} characters` };
+  return { value: name };
+}
+
+const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
+
 function parseDescription(body) {
   if (body?.description == null || String(body.description).trim() === '') return { value: null };
   const description = String(body.description).trim();
@@ -51,6 +61,56 @@ function parseItemBody(body) {
     value.categoryColor = body.categoryColor;
   }
   return { value };
+}
+
+const IMPORT_MAX_ITEMS = 5000;
+
+// Maps a user/LLM-provided type/kind onto our internal kind ('projects'|'actions').
+function normalizeKind(value) {
+  if (typeof value !== 'string') return null;
+  const v = value.trim().toLowerCase();
+  if (v === 'project' || v === 'projects') return 'projects';
+  if (v === 'action' || v === 'actions') return 'actions';
+  return null;
+}
+
+// Validates an import payload: either a bare array of items or { items: [...] }.
+// Returns { items } (normalized for store.importItems) or { error } on the first
+// problem, with a 1-based item index so the user can find it.
+function parseImportBody(body) {
+  let list = null;
+  if (Array.isArray(body)) list = body;
+  else if (body && Array.isArray(body.items)) list = body.items;
+  if (!list) return { error: 'expected a JSON array of items, or an object like { "items": [ ... ] }' };
+  if (list.length === 0) return { error: 'the file contained no items to import' };
+  if (list.length > IMPORT_MAX_ITEMS) return { error: `too many items to import at once (max ${IMPORT_MAX_ITEMS})` };
+
+  const items = [];
+  for (let i = 0; i < list.length; i++) {
+    const raw = list[i];
+    const where = `item ${i + 1}`;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: `${where}: must be an object` };
+    const kind = normalizeKind(raw.type ?? raw.kind);
+    if (!kind) return { error: `${where}: "type" must be "project" or "action"` };
+    const title = typeof raw.title === 'string' ? raw.title.trim() : '';
+    if (!title) return { error: `${where}: "title" is required` };
+    if (title.length > TITLE_MAX) return { error: `${where}: title must be <= ${TITLE_MAX} characters` };
+
+    const item = { kind, title };
+    if (raw.category != null && String(raw.category).trim() !== '') {
+      const category = String(raw.category).trim();
+      if (category.length > CATEGORY_MAX) return { error: `${where}: category must be <= ${CATEGORY_MAX} characters` };
+      item.category = category;
+    }
+    if (raw.description != null && String(raw.description).trim() !== '') {
+      const description = String(raw.description).trim();
+      if (description.length > DESCRIPTION_MAX) return { error: `${where}: description must be <= ${DESCRIPTION_MAX} characters` };
+      item.description = description;
+    }
+    if (kind === 'projects' && typeof raw.someday === 'boolean') item.someday = raw.someday;
+    items.push(item);
+  }
+  return { items };
 }
 
 function parseCredentials(body) {
@@ -320,6 +380,105 @@ export function createApiRouter({ config, store, users, sessions, auth }) {
       })
     );
   }
+
+  // ----- Categories (the user's central category dictionary) -----
+  // The name lives in the body (not the URL) so arbitrary names - including ones
+  // with slashes or other path-unsafe characters - work without encoding issues.
+
+  // Create a new (item-less) category.
+  router.post(
+    '/categories',
+    asyncH(async (req, res) => {
+      const cur = parseCategoryName(req.body?.name);
+      if (cur.error) return res.status(400).json({ error: cur.error });
+      let color;
+      if (req.body?.color !== undefined) {
+        if (!HEX_COLOR_RE.test(String(req.body.color))) {
+          return res.status(400).json({ error: 'color must be a hex value like #4f9e6a' });
+        }
+        color = req.body.color;
+      }
+      const result = await store.createCategory(req.userId, cur.value, color);
+      if (!result.ok) {
+        if (result.reason === 'exists') {
+          return res.status(409).json({ error: 'a category with that name already exists' });
+        }
+        return res.status(400).json({ error: 'could not create category' });
+      }
+      res.status(201).json({ ok: true, categories: store.getActive(req.userId).categories });
+    })
+  );
+
+  // Rename and/or recolor a category. Renaming updates every item that uses it
+  // (disambiguating, never merging, if the target name already exists).
+  router.put(
+    '/categories',
+    asyncH(async (req, res) => {
+      const cur = parseCategoryName(req.body?.name);
+      if (cur.error) return res.status(400).json({ error: cur.error });
+      let name = cur.value;
+
+      const hasNewName = req.body?.newName !== undefined;
+      const hasColor = req.body?.color !== undefined;
+      if (!hasNewName && !hasColor) {
+        return res.status(400).json({ error: 'newName or color is required' });
+      }
+
+      let renamed = null;
+      if (hasNewName) {
+        const next = parseCategoryName(req.body.newName);
+        if (next.error) return res.status(400).json({ error: next.error });
+        renamed = await store.renameCategory(req.userId, name, next.value);
+        if (!renamed.ok) return res.status(404).json({ error: 'category not found' });
+        name = renamed.name; // follow the final (disambiguated) name for any recolor
+      }
+
+      if (hasColor) {
+        if (!HEX_COLOR_RE.test(String(req.body.color))) {
+          return res.status(400).json({ error: 'color must be a hex value like #4f9e6a' });
+        }
+        const result = await store.recolorCategory(req.userId, name, req.body.color);
+        if (!result.ok) return res.status(404).json({ error: 'category not found' });
+      }
+
+      res.json({
+        ok: true,
+        name,
+        disambiguated: renamed ? renamed.disambiguated : false,
+        categories: store.getActive(req.userId).categories,
+      });
+    })
+  );
+
+  // Delete a category; the tag is removed from any items that used it (the items
+  // themselves are kept).
+  router.delete(
+    '/categories',
+    asyncH(async (req, res) => {
+      const cur = parseCategoryName(req.body?.name);
+      if (cur.error) return res.status(400).json({ error: cur.error });
+      const result = await store.deleteCategory(req.userId, cur.value);
+      if (!result.ok) return res.status(404).json({ error: 'category not found' });
+      res.json({ ok: true, affected: result.affected });
+    })
+  );
+
+  // ----- Import -----
+  // Bulk-add projects/actions from a converted export (see the import schema).
+  // Items are appended to whatever the user already has.
+  router.post(
+    '/import',
+    asyncH(async (req, res) => {
+      const parsed = parseImportBody(req.body);
+      if (parsed.error) {
+        logger.warn(`[api] POST /import rejected: ${parsed.error}`);
+        return res.status(400).json({ error: parsed.error });
+      }
+      const result = await store.importItems(req.userId, parsed.items);
+      logger.info(`[api] ${req.user.email} imported ${result.added} items (${result.projects}p/${result.actions}a)`);
+      res.status(201).json({ ok: true, ...result });
+    })
+  );
 
   // On-demand email send for testing templates/SMTP (sends to the current user).
   router.post(

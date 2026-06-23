@@ -11,10 +11,12 @@ const DEFAULT_CATEGORY_COLOR = "#4f9e6a";
 const state = {
   user: null, // { id, email, verified } when signed in
   pendingEmail: null, // email awaiting confirmation (for the resend flow)
-  data: { projects: [], actions: [], categoryColors: {} },
+  data: { projects: [], actions: [], categories: {} },
   listKind: "actions",
-  // Active category filter per list (null = show all).
+  // Active category filter per list. null = show all; otherwise a Set of the
+  // selected category names (with "" representing the "no category" bucket).
   categoryFilter: { actions: null, projects: null },
+  categoryName: null, // the category currently shown in the single-category view
   createKind: "actions",
   createMode: "create", // "create" | "edit"
   editId: null,
@@ -44,8 +46,8 @@ const CATEGORY_PALETTE = [
 // Color for a category name (its assigned color, or the default green).
 function categoryColor(name) {
   if (!name) return DEFAULT_CATEGORY_COLOR;
-  const colors = state.data.categoryColors || {};
-  return colors[name] || DEFAULT_CATEGORY_COLOR;
+  const info = (state.data.categories || {})[name];
+  return (info && info.color) || DEFAULT_CATEGORY_COLOR;
 }
 
 // The first palette color not already taken by an existing category, so a new
@@ -53,7 +55,7 @@ function categoryColor(name) {
 // every preset is already in use.
 function firstUnusedCategoryColor() {
   const used = new Set();
-  for (const cat of categoriesFromData()) used.add(categoryColor(cat).toLowerCase());
+  for (const cat of allCategories()) used.add(categoryColor(cat).toLowerCase());
   for (const color of CATEGORY_PALETTE) {
     if (!used.has(color.toLowerCase())) return color;
   }
@@ -153,8 +155,12 @@ function currentSection() {
       return state.detailKind;
     case "review":
       return "review";
+    case "categories":
+    case "category":
+      return "categories";
     case "account":
     case "iphone":
+    case "import":
       return "account";
     default:
       return state.view; // home, etc.
@@ -185,8 +191,14 @@ function pathFor(route) {
       return "/account";
     case "iphone":
       return "/iphone";
+    case "import":
+      return "/import";
     case "review":
       return "/review";
+    case "categories":
+      return "/categories";
+    case "category":
+      return `/categories/${encodeURIComponent(route.name)}`;
     case "list":
       return `/${route.kind}`;
     case "detail":
@@ -211,8 +223,13 @@ function parsePath(pathname) {
   if (parts[0] === "forgot") return { view: "forgot" };
   if (parts[0] === "account") return { view: "account" };
   if (parts[0] === "iphone") return { view: "iphone" };
+  if (parts[0] === "import") return { view: "import" };
   if (parts[0] === "about") return { view: "about" };
   if (parts[0] === "review") return { view: "review" };
+  if (parts[0] === "categories") {
+    if (parts.length === 1) return { view: "categories" };
+    return { view: "category", name: decodeURIComponent(parts.slice(1).join("/")) };
+  }
   if (parts[0] === "new") return { view: "create", kind: "actions" }; // clean alias for /actions/new
   const kind = parts[0];
   if (!KIND_LABEL[kind]) return { view: "home" };
@@ -274,8 +291,17 @@ function renderRoute(rawRoute) {
     case "iphone":
       openIphone();
       break;
+    case "import":
+      openImport();
+      break;
     case "review":
       openReview();
+      break;
+    case "categories":
+      openCategories();
+      break;
+    case "category":
+      openCategoryView(route.name);
       break;
     case "list":
       openList(route.kind);
@@ -284,7 +310,7 @@ function renderRoute(rawRoute) {
       openDetail(route.kind, route.id);
       break;
     case "create":
-      openCreate(route.kind, route.origin || { view: "home" });
+      openCreate(route.kind, route.origin || { view: "home" }, route.presetCategory);
       break;
     case "edit":
       openEdit(route.kind, route.id, route.origin);
@@ -408,14 +434,12 @@ async function refreshData() {
   log.info(`data refreshed: ${state.data.projects.length} projects, ${state.data.actions.length} actions`);
 }
 
-function categoriesFromData() {
-  const set = new Set();
-  for (const kind of ["projects", "actions"]) {
-    for (const item of state.data[kind]) {
-      if (item.category) set.add(item.category);
-    }
-  }
-  return [...set].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+// All categories the user has defined (from the central dictionary), sorted by
+// name. Includes categories no item currently uses, since they persist centrally.
+function allCategories() {
+  return Object.keys(state.data.categories || {}).sort((a, b) =>
+    a.localeCompare(b, undefined, { sensitivity: "base" })
+  );
 }
 
 // ---------- list view ----------
@@ -434,6 +458,17 @@ function makeSortable(listEl) {
     chosenClass: "sortable-chosen",
     onEnd: handleReorder,
   });
+}
+
+// Maps a reordered visible subset back onto the full master order for a kind: the
+// slots the visible items occupied are refilled in their new on-screen order,
+// while every other (filtered-out) item keeps its absolute position. When nothing
+// is filtered out this is just the new full order, so it works for both the full
+// list and a category-/filter-limited subset.
+function stableSubsetOrder(kind, visibleIds) {
+  const visible = new Set(visibleIds);
+  let i = 0;
+  return (state.data[kind] || []).map((it) => (visible.has(it.id) ? visibleIds[i++] : it.id));
 }
 
 function buildItem(item) {
@@ -478,10 +513,11 @@ function renderList() {
   listEl.innerHTML = "";
   somedayEl.innerHTML = "";
 
-  // Optional category filter: show only items in the chosen category.
-  const filter = state.categoryFilter[kind] || null;
+  // Optional category filter: null = show all; otherwise a Set of selected keys
+  // ("" is the no-category bucket).
+  const filter = state.categoryFilter[kind];
   let items = state.data[kind] || [];
-  if (filter) items = items.filter((it) => it.category === filter);
+  if (filter) items = items.filter((it) => filter.has(it.category || ""));
 
   // Projects can be parked as "someday / maybe" and are shown in their own
   // section below the active ones. Actions don't use the someday flag.
@@ -496,18 +532,18 @@ function renderList() {
   const emptyEl = $("#list-empty");
   emptyEl.hidden = items.length > 0;
   if (filter) {
-    emptyEl.textContent = `No ${KIND_LABEL[kind].toLowerCase()} in “${filter}”.`;
+    emptyEl.textContent = `No ${KIND_LABEL[kind].toLowerCase()} match the selected categories.`;
   } else {
     emptyEl.innerHTML = "Nothing here yet. Tap <strong>+</strong> to add your first item.";
   }
 
-  // Drag-reorder only makes sense over the full list, so disable it while filtered.
-  const dragOff = !!filter;
-  listEl.classList.toggle("no-drag", dragOff);
-  somedayEl.classList.toggle("no-drag", dragOff);
+  // Drag-reorder works even when filtered: a within-subset move is mapped back
+  // onto the full master order (see stableSubsetOrder / handleReorder).
+  listEl.classList.remove("no-drag");
+  somedayEl.classList.remove("no-drag");
 
   destroySortables();
-  if (window.Sortable && !dragOff) {
+  if (window.Sortable) {
     sortables.push(makeSortable(listEl));
     if (someday.length) sortables.push(makeSortable(somedayEl));
   }
@@ -515,25 +551,86 @@ function renderList() {
   $("#list-filter").classList.toggle("is-active", !!filter);
 }
 
+// Categories actually used by items of a given kind (for that list's filter).
 function categoriesForKind(kind) {
   const set = new Set();
   for (const it of state.data[kind] || []) if (it.category) set.add(it.category);
   return [...set].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
 }
 
-// The inline category filter menu under the funnel button.
+// The selectable filter keys for a list: each category in use by items of that
+// kind, plus "" (the "no category" bucket) when some items are uncategorized.
+function filterKeys(kind) {
+  const keys = categoriesForKind(kind);
+  const hasUncategorized = (state.data[kind] || []).some((it) => !it.category);
+  return hasUncategorized ? [...keys, ""] : keys;
+}
+
+// Normalizes a selection: when every key is selected we store null ("show all"),
+// so the funnel reads inactive and newly added categories are included too.
+function setListFilter(kind, selected) {
+  const keys = filterKeys(kind);
+  if (selected && selected.size === keys.length && keys.every((k) => selected.has(k))) {
+    state.categoryFilter[kind] = null;
+  } else {
+    state.categoryFilter[kind] = selected;
+  }
+}
+
+// Flips one key in the current selection (materializing "all" first when needed).
+function toggleFilterKey(kind, value) {
+  const base = state.categoryFilter[kind] ? new Set(state.categoryFilter[kind]) : new Set(filterKeys(kind));
+  if (base.has(value)) base.delete(value);
+  else base.add(value);
+  setListFilter(kind, base);
+}
+
+// When a list is filtered to exactly one real category, returns its name (so a
+// new item created from there can default to it). Otherwise null.
+function singleFilteredCategory(kind) {
+  const f = state.categoryFilter[kind];
+  if (f && f.size === 1) {
+    const [only] = f;
+    if (only) return only; // a real category, not the "" no-category bucket
+  }
+  return null;
+}
+
+// The category filter menu under the funnel: All / None shortcuts plus a tickbox
+// per category in use (all ticked by default). Ticking multi-selects the filter.
 function buildFilterMenu() {
   const menu = $("#list-filter-menu");
   const kind = state.listKind;
-  const active = state.categoryFilter[kind] || "";
+  const selected = state.categoryFilter[kind]; // null (all) or a Set
+  const isChecked = (v) => (selected ? selected.has(v) : true);
   menu.innerHTML = "";
+
+  const head = document.createElement("div");
+  head.className = "filter-head";
+  head.innerHTML =
+    '<button type="button" class="filter-mini" data-act="all">All</button>' +
+    '<button type="button" class="filter-mini" data-act="none">None</button>';
+  menu.appendChild(head);
+
+  const keys = filterKeys(kind);
+  if (keys.length === 0) {
+    const none = document.createElement("p");
+    none.className = "filter-empty";
+    none.textContent = "No categories in use yet.";
+    menu.appendChild(none);
+    return;
+  }
 
   const addOpt = (label, value, color) => {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "filter-opt" + (value === active ? " is-active" : "");
+    btn.className = "filter-opt";
     btn.dataset.cat = value;
-    btn.setAttribute("role", "menuitem");
+    btn.setAttribute("role", "menuitemcheckbox");
+    btn.setAttribute("aria-checked", isChecked(value) ? "true" : "false");
+    const check = document.createElement("span");
+    check.className = "filter-check";
+    btn.appendChild(check);
     if (color) {
       const dot = document.createElement("span");
       dot.className = "filter-dot";
@@ -541,13 +638,27 @@ function buildFilterMenu() {
       btn.appendChild(dot);
     }
     const txt = document.createElement("span");
+    txt.className = "filter-opt-label";
     txt.textContent = label;
     btn.appendChild(txt);
     menu.appendChild(btn);
   };
 
-  addOpt("All", "");
   for (const cat of categoriesForKind(kind)) addOpt(cat, cat, categoryColor(cat));
+  if (keys.includes("")) addOpt("No category", "", null);
+}
+
+// Refreshes only the tickbox states of the already-open filter menu (in place,
+// without rebuilding it). Rebuilding would detach the clicked node and let the
+// outside-click handler close the menu, so we keep the existing DOM and just
+// flip aria-checked - the menu stays open and the list behind it re-renders.
+function syncFilterChecks() {
+  const kind = state.listKind;
+  const selected = state.categoryFilter[kind];
+  const isChecked = (v) => (selected ? selected.has(v) : true);
+  for (const opt of $("#list-filter-menu").querySelectorAll(".filter-opt")) {
+    opt.setAttribute("aria-checked", isChecked(opt.dataset.cat) ? "true" : "false");
+  }
 }
 
 function openFilterMenu() {
@@ -566,14 +677,16 @@ function toggleFilterMenu() {
 
 async function handleReorder() {
   const kind = state.listKind;
-  // Send the full order: active items first, then someday ones, so the server's
-  // single ordered array stays consistent with the two on-screen sections.
-  const ids = [
+  // The visible rows in their new on-screen order (active items first, then any
+  // someday ones). When a filter is active this is only a subset, so we map it
+  // back onto the full master order before persisting.
+  const visibleIds = [
     ...$("#list-items").querySelectorAll("li[data-id]"),
     ...$("#list-someday-items").querySelectorAll("li[data-id]"),
   ].map((li) => li.dataset.id);
-  log.info(`reordering ${kind}: ${ids.length} items`);
-  // Reorder local state to match the DOM so re-renders stay consistent.
+  const ids = stableSubsetOrder(kind, visibleIds);
+  log.info(`reordering ${kind}: ${visibleIds.length} visible of ${ids.length} total`);
+  // Reorder local state to match the new full order so re-renders stay consistent.
   const byId = new Map(state.data[kind].map((it) => [it.id, it]));
   state.data[kind] = ids.map((id) => byId.get(id)).filter(Boolean);
   try {
@@ -617,6 +730,248 @@ function closeItemMenu() {
   if (!menu || menu.hidden) return;
   menu.hidden = true;
   itemMenuTarget = null;
+}
+
+// ---------- categories management ----------
+// Categories are first-class, stored centrally per user. This screen lists them
+// all (including ones no item uses). A row opens that category's items; the edit
+// icon opens a dialog to rename / recolor; the trash deletes it (untagging items
+// but keeping them). The + in the header creates a new category.
+
+// Active (non-deleted are already the only ones in state.data) items using a name.
+function itemsInCategory(name) {
+  const pick = (kind) => (state.data[kind] || []).filter((it) => it.category === name);
+  return { actions: pick("actions"), projects: pick("projects") };
+}
+
+function renderCategoriesList() {
+  const listEl = $("#categories-list");
+  listEl.innerHTML = "";
+  const names = allCategories();
+  $("#categories-empty").hidden = names.length > 0;
+
+  for (const name of names) {
+    const { actions, projects } = itemsInCategory(name);
+    const count = actions.length + projects.length;
+    const li = document.createElement("li");
+    li.className = "cat-mgr-row";
+    li.dataset.name = name;
+    // The whole row opens the category (like the old eye icon).
+    li.setAttribute("role", "button");
+    li.tabIndex = 0;
+    li.setAttribute("aria-label", `View ${name}`);
+    li.innerHTML =
+      '<span class="cat-mgr-color" aria-hidden="true"></span>' +
+      '<span class="cat-mgr-name"></span>' +
+      '<span class="cat-mgr-count"></span>' +
+      '<button type="button" class="cat-mgr-btn cat-mgr-edit" aria-label="Edit category">' +
+      '<svg aria-hidden="true"><use href="#icon-edit"/></svg></button>' +
+      '<button type="button" class="cat-mgr-btn cat-mgr-del" aria-label="Delete category">' +
+      '<svg aria-hidden="true"><use href="#icon-trash"/></svg></button>';
+    li.querySelector(".cat-mgr-color").style.background = categoryColor(name);
+    li.querySelector(".cat-mgr-name").textContent = name;
+    li.querySelector(".cat-mgr-count").textContent = count
+      ? `${count} item${count === 1 ? "" : "s"}`
+      : "unused";
+    listEl.appendChild(li);
+  }
+}
+
+function openCategories() {
+  renderCategoriesList();
+  showView("categories");
+}
+
+// ---- Category create/edit dialog (Categories screen) ----
+// One dialog drives both creating a new category and editing an existing one
+// (rename + recolor). `catEditMode` is "new" or "edit"; in edit mode
+// `catEditOrig` is the original name being changed.
+let catEditMode = "new";
+let catEditOrig = null;
+let catEditColor = DEFAULT_CATEGORY_COLOR;
+
+function buildCatEditColors() {
+  const grid = $("#catedit-colors");
+  grid.innerHTML = "";
+  const active = (catEditColor || "").toLowerCase();
+  for (const color of CATEGORY_PALETTE) {
+    const sw = document.createElement("button");
+    sw.type = "button";
+    sw.className = "cat-swatch" + (color.toLowerCase() === active ? " is-active" : "");
+    sw.style.background = color;
+    sw.dataset.color = color;
+    sw.setAttribute("aria-label", color);
+    grid.appendChild(sw);
+  }
+}
+
+function openCatEditDialog(mode, name) {
+  catEditMode = mode;
+  catEditOrig = mode === "edit" ? name : null;
+  $("#catedit-title").textContent = mode === "edit" ? "Edit category" : "New category";
+  $("#catedit-save").textContent = mode === "edit" ? "Save" : "Add";
+  $("#catedit-name").value = mode === "edit" ? name : "";
+  $("#catedit-error").hidden = true;
+  catEditColor = mode === "edit" ? categoryColor(name) : firstUnusedCategoryColor();
+  buildCatEditColors();
+  $("#catedit-overlay").hidden = false;
+  setTimeout(() => $("#catedit-name").focus(), 40);
+}
+
+function closeCatEditDialog() {
+  $("#catedit-overlay").hidden = true;
+}
+
+async function confirmCatEdit() {
+  const name = $("#catedit-name").value.replace(/[\r\n]+/g, " ").trim();
+  const errEl = $("#catedit-error");
+  if (!name) {
+    errEl.textContent = "Please enter a category name.";
+    errEl.hidden = false;
+    $("#catedit-name").focus();
+    return;
+  }
+  const color = catEditColor || DEFAULT_CATEGORY_COLOR;
+  log.info(`category: ${catEditMode === "edit" ? `editing "${catEditOrig}"` : "creating"} -> "${name}"`);
+  showLoading();
+  try {
+    let res;
+    if (catEditMode === "edit") res = await api.updateCategory(catEditOrig, { newName: name, color });
+    else res = await api.createCategory(name, color);
+    await refreshData();
+    hideLoading();
+    closeCatEditDialog();
+    renderCategoriesList();
+    // A rename onto an existing name is kept distinct (server appends a suffix).
+    if (res && res.disambiguated) showToast(`“${name}” already exists — saved as “${res.name}”.`);
+  } catch (err) {
+    hideLoading();
+    if (err.message !== "unauthorized") {
+      log.error(`category ${catEditMode} failed`, err);
+      errEl.textContent = err.message || "Could not save the category.";
+      errEl.hidden = false;
+    }
+  }
+}
+
+async function deleteCategoryByName(name) {
+  const { actions, projects } = itemsInCategory(name);
+  const count = actions.length + projects.length;
+  const msg = count
+    ? `Delete the “${name}” category? It's used by ${count} item${count === 1 ? "" : "s"} — ` +
+      `the category tag will be removed from ${count === 1 ? "it" : "them"}, but the ` +
+      `item${count === 1 ? "" : "s"} won't be deleted.`
+    : `Delete the “${name}” category?`;
+  const ok = await showConfirm(msg);
+  if (!ok) return;
+  log.info(`category: deleting "${name}" (${count} items affected)`);
+  showLoading();
+  try {
+    await api.deleteCategory(name);
+    await refreshData();
+    hideLoading();
+    renderCategoriesList();
+  } catch (err) {
+    hideLoading();
+    if (err.message !== "unauthorized") {
+      log.error(`category delete failed for "${name}"`, err);
+      showToast(err.message || "Could not delete that category.");
+    }
+  }
+}
+
+// A tappable, draggable item row for the single-category view. Reordering here
+// maps back onto the master list order (see handleCategoryReorder).
+function buildCategoryItemRow(kind, item) {
+  const li = document.createElement("li");
+  li.className = "item cat-view-item";
+  li.dataset.id = item.id;
+  li.dataset.kind = kind;
+  li.innerHTML =
+    '<span class="nib" aria-label="Drag to reorder"><svg aria-hidden="true"><use href="#icon-nib"/></svg></span>' +
+    '<div class="item-main" role="button" tabindex="0" aria-label="View details">' +
+    '<div class="item-body"><div class="item-title"></div><div class="item-tags"></div></div>' +
+    "</div>";
+  li.querySelector(".item-title").textContent = item.title;
+  li.style.setProperty("--cat-bar", categoryColor(item.category));
+  if (item.description) {
+    const note = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    note.setAttribute("class", "item-note");
+    note.setAttribute("aria-label", "Has a description");
+    note.innerHTML = '<use href="#icon-note"/>';
+    li.querySelector(".item-tags").appendChild(note);
+  }
+  return li;
+}
+
+// Sortables for the single-category view's two lists (actions, projects).
+let catViewSortables = [];
+
+function destroyCatViewSortables() {
+  for (const s of catViewSortables) s.destroy();
+  catViewSortables = [];
+}
+
+// Persist a reorder done within the category view. The view shows only this
+// category's items, so the new order is mapped back onto the full master list.
+async function handleCategoryReorder(kind) {
+  const ul = kind === "actions" ? $("#category-actions") : $("#category-projects");
+  const visibleIds = [...ul.querySelectorAll("li[data-id]")].map((li) => li.dataset.id);
+  const ids = stableSubsetOrder(kind, visibleIds);
+  log.info(`category reorder ${kind}: ${visibleIds.length} in view of ${ids.length} total`);
+  const byId = new Map(state.data[kind].map((it) => [it.id, it]));
+  state.data[kind] = ids.map((id) => byId.get(id)).filter(Boolean);
+  try {
+    await api.reorder(kind, ids);
+  } catch (err) {
+    if (err.message !== "unauthorized") {
+      log.error(`category reorder failed for ${kind}`, err);
+      showToast("Could not save new order.");
+      await refreshData();
+      renderCategoryView(state.categoryName);
+    }
+  }
+}
+
+function renderCategoryView(name) {
+  const cats = state.data.categories || {};
+  if (!name || !cats[name]) {
+    // The category is gone (e.g. deleted): fall back to the list.
+    return navigate({ view: "categories" }, { replace: true });
+  }
+  state.categoryName = name;
+  $("#category-title").textContent = name;
+  $("#category-name-title").textContent = name;
+  $("#category-swatch").style.background = categoryColor(name);
+
+  const { actions, projects } = itemsInCategory(name);
+  const fill = (ul, emptyEl, kind, items) => {
+    ul.innerHTML = "";
+    for (const it of items) ul.appendChild(buildCategoryItemRow(kind, it));
+    emptyEl.hidden = items.length > 0;
+  };
+  fill($("#category-actions"), $("#category-actions-empty"), "actions", actions);
+  fill($("#category-projects"), $("#category-projects-empty"), "projects", projects);
+
+  // Drag to reorder within each list; the move is applied to the master order.
+  destroyCatViewSortables();
+  if (window.Sortable) {
+    const make = (ul, kind) =>
+      window.Sortable.create(ul, {
+        handle: ".nib",
+        animation: 150,
+        ghostClass: "sortable-ghost",
+        chosenClass: "sortable-chosen",
+        onEnd: () => handleCategoryReorder(kind),
+      });
+    if (actions.length) catViewSortables.push(make($("#category-actions"), "actions"));
+    if (projects.length) catViewSortables.push(make($("#category-projects"), "projects"));
+  }
+}
+
+function openCategoryView(name) {
+  renderCategoryView(name);
+  showView("category");
 }
 
 // ---------- detail view ----------
@@ -1092,7 +1447,7 @@ function buildCategoryMenu() {
     menu.appendChild(opt);
   };
   addOpt("None", "");
-  for (const cat of categoriesFromData()) addOpt(cat, cat, categoryColor(cat));
+  for (const cat of allCategories()) addOpt(cat, cat, categoryColor(cat));
   addOpt("+ Add new category…", "__new__");
 }
 
@@ -1224,7 +1579,7 @@ function confirmCatNew() {
     return;
   }
   // If the name already exists, just reuse that category (keeping its color).
-  const existing = categoriesFromData().find(
+  const existing = allCategories().find(
     (c) => c.localeCompare(name, undefined, { sensitivity: "base" }) === 0
   );
   closeCatNewDialog();
@@ -1255,14 +1610,19 @@ function focusCreateTitle() {
   });
 }
 
-function openCreate(kind, origin) {
-  log.debug(`openCreate kind=${kind} origin=${JSON.stringify(origin)}`);
+function openCreate(kind, origin, presetCategory) {
+  log.debug(`openCreate kind=${kind} origin=${JSON.stringify(origin)} preset=${presetCategory || "(none)"}`);
   state.createMode = "create";
   state.editId = null;
   state.createOrigin = origin;
   $("#create-segmented").hidden = false;
   setCreateKind(kind);
   resetCreateForm();
+  // Pre-select a category when asked (e.g. coming from a filtered list or a
+  // category view), as long as it still exists.
+  if (presetCategory && allCategories().includes(presetCategory)) {
+    setCategorySelection(presetCategory);
+  }
   syncCategoryColor();
   $("#create-submit").textContent = "Add";
   showView("create");
@@ -1350,7 +1710,10 @@ async function handleCreateSubmit(event) {
         goBack(state.createOrigin);
       }
     } else {
-      const dest = state.createOrigin.view === "list" ? { view: "list", kind } : { view: "home" };
+      let dest;
+      if (state.createOrigin.view === "list") dest = { view: "list", kind };
+      else if (state.createOrigin.view === "category") dest = { view: "category", name: state.createOrigin.name };
+      else dest = { view: "home" };
       log.info(`created ${kind}; going to ${dest.view}`);
       navigate(dest, { replace: true });
     }
@@ -1366,17 +1729,48 @@ async function handleCreateSubmit(event) {
 }
 
 // Keep the submit button above the on-screen keyboard on mobile.
+// The create footer becomes a compact bottom-right pill when room is tight, so
+// more of the form stays visible. "Tight" = the on-screen keyboard is covering a
+// good chunk of the layout (overlap, device-independent), or the visible area is
+// genuinely short (e.g. landscape / Android keyboard that resizes the viewport).
+const KEYBOARD_OVERLAP_PX = 100;
+const SHORT_VIEWPORT_PX = 480;
+
+// Keeps the create/edit form usable with the on-screen keyboard. Rather than
+// chasing iOS's "pan the whole page to reveal the focused field" behaviour with
+// transforms (which never tracks reliably), we publish the *visible* viewport's
+// size/offset as CSS vars and flag `kb-open`. The CSS then sizes the create view
+// to exactly the visible area above the keyboard, so iOS reveals focused fields
+// by scrolling the inner list (no page pan) and the footer simply sits at the
+// bottom of that view. The translateY(var(--vv-top)) in CSS is a safety net that
+// re-glues the view to the visible area should iOS still pan.
 function attachKeyboardAwareFooter() {
-  const footer = $("#create-footer");
   const vv = window.visualViewport;
-  if (!footer || !vv) return;
-  const update = () => {
-    const overlap = window.innerHeight - (vv.height + vv.offsetTop);
-    footer.style.transform = `translateY(${-Math.max(0, overlap)}px)`;
+  if (!vv) return;
+  const root = document.documentElement;
+  let raf = 0;
+  const apply = () => {
+    raf = 0;
+    // On iOS the layout viewport (window.innerHeight) stays full-height while the
+    // keyboard overlays it; the visual viewport (vv.height) is the part still
+    // visible. Their difference is the keyboard's height.
+    const keyboard = window.innerHeight - vv.height;
+    root.style.setProperty("--vv-height", `${Math.round(vv.height)}px`);
+    root.style.setProperty("--vv-top", `${Math.round(vv.offsetTop)}px`);
+    document.body.classList.toggle("kb-open", keyboard > KEYBOARD_OVERLAP_PX);
+    document.body.classList.toggle(
+      "create-cramped",
+      keyboard > KEYBOARD_OVERLAP_PX || vv.height < SHORT_VIEWPORT_PX
+    );
   };
-  vv.addEventListener("resize", update);
-  vv.addEventListener("scroll", update);
-  update();
+  // Coalesce bursts of viewport events into one update per frame.
+  const schedule = () => {
+    if (!raf) raf = requestAnimationFrame(apply);
+  };
+  vv.addEventListener("resize", schedule); // keyboard show/hide, rotation
+  vv.addEventListener("scroll", schedule); // any residual visual-viewport pan
+  window.addEventListener("orientationchange", schedule);
+  schedule();
 }
 
 // ---------- auth ----------
@@ -1440,10 +1834,51 @@ function closeChangePassword() {
   $("#cp-overlay").hidden = true;
 }
 
+// Home Screen icon (light vs dark bear). The choice is both applied live to the
+// <link rel="apple-touch-icon"> (so adding the current page to the Home Screen
+// uses it) and encoded in the shareable links as ?icon=dark (so opening that
+// link and adding it works too; see applyHomeIconFromUrl on boot).
+const APPLE_TOUCH_ICON_LIGHT = "/assets/images/apple-touch-icon.png";
+const APPLE_TOUCH_ICON_DARK = "/assets/images/apple-touch-icon-dark.png";
+let iphoneIconMode = "light";
+
+function applyAppleTouchIcon(mode) {
+  const link = document.getElementById("apple-touch-icon");
+  if (link) link.setAttribute("href", mode === "dark" ? APPLE_TOUCH_ICON_DARK : APPLE_TOUCH_ICON_LIGHT);
+}
+
+// Sets the iPhone-page link fields (and toggle highlight) for the current mode.
+function updateIphoneLinks() {
+  const suffix = iphoneIconMode === "dark" ? "?icon=dark" : "";
+  const home = $("#homelink-url");
+  const quick = $("#quicklink-url");
+  if (home) home.value = `${location.origin}/${suffix}`;
+  if (quick) quick.value = `${location.origin}/new${suffix}`;
+  for (const seg of document.querySelectorAll("#icon-mode .segment")) {
+    seg.classList.toggle("is-active", seg.dataset.icon === iphoneIconMode);
+  }
+}
+
+function setIphoneIconMode(mode) {
+  iphoneIconMode = mode === "dark" ? "dark" : "light";
+  applyAppleTouchIcon(iphoneIconMode);
+  updateIphoneLinks();
+}
+
+// On boot: if the page was opened via a dark-icon link, use the dark bear so iOS
+// picks it up when the user adds that link to the Home Screen.
+function applyHomeIconFromUrl() {
+  try {
+    if (new URLSearchParams(location.search).get("icon") === "dark") applyAppleTouchIcon("dark");
+  } catch {
+    /* ignore malformed query strings */
+  }
+}
+
 function openIphone() {
-  // Clean shareable links (for a Home Screen icon / Lock Screen shortcut).
-  $("#homelink-url").value = `${location.origin}/`;
-  $("#quicklink-url").value = `${location.origin}/new`;
+  // Default the icon choice to the user's current appearance (dark-mode users
+  // most likely want the dark bear), then reflect it in the links + live icon.
+  setIphoneIconMode(isDarkAppearance(getThemePref()) ? "dark" : "light");
   showView("iphone");
 }
 
@@ -1465,6 +1900,74 @@ async function copyLinkField(input, btn) {
     input.focus();
     input.select();
     showToast("Select the link and copy it.");
+  }
+}
+
+// ---------- import ----------
+// Reads a converted export (see /assets/carebeary-import-schema.md), validates it
+// loosely on the client, and posts it to the bulk-import endpoint, which appends
+// the items to the user's existing data.
+function openImport() {
+  $("#import-status").hidden = true;
+  $("#import-error").hidden = true;
+  $("#import-file").value = "";
+  $("#import-drop").classList.remove("is-dragover");
+  showView("import");
+}
+
+function showImportError(message) {
+  const el = $("#import-error");
+  el.textContent = message;
+  el.hidden = false;
+  $("#import-status").hidden = true;
+}
+
+async function importFromFile(file) {
+  if (!file) return;
+  $("#import-error").hidden = true;
+  $("#import-status").hidden = true;
+  log.info(`import: reading "${file.name}" (${file.size} bytes)`);
+
+  let text;
+  try {
+    text = await file.text();
+  } catch (err) {
+    log.error("import: could not read file", err);
+    return showImportError("Could not read that file. Please try again.");
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return showImportError("That file isn't valid JSON. Make sure you saved the assistant's output as a .json file.");
+  }
+
+  const items = Array.isArray(parsed) ? parsed : parsed && Array.isArray(parsed.items) ? parsed.items : null;
+  if (!items) {
+    return showImportError('Expected a JSON array of items, or an object like { "items": [ ... ] }.');
+  }
+  if (items.length === 0) return showImportError("That file contained no items to import.");
+
+  showLoading();
+  try {
+    const res = await api.importItems(items);
+    await refreshData();
+    hideLoading();
+    const parts = [];
+    if (res.actions) parts.push(`${res.actions} action${res.actions === 1 ? "" : "s"}`);
+    if (res.projects) parts.push(`${res.projects} project${res.projects === 1 ? "" : "s"}`);
+    const el = $("#import-status");
+    el.textContent = `Imported ${parts.join(" and ") || `${res.added} items`}. They've been added to your lists.`;
+    el.hidden = false;
+    $("#import-file").value = ""; // allow re-importing the same file name
+    log.info(`import: added ${res.added} items`);
+  } catch (err) {
+    hideLoading();
+    if (err.message !== "unauthorized") {
+      log.error("import failed", err);
+      showImportError(err.message || "Could not import that file.");
+    }
   }
 }
 
@@ -1653,7 +2156,7 @@ async function handleLogout() {
     log.warn(`logout request failed (clearing locally anyway): ${err.message}`);
   }
   state.user = null;
-  state.data = { projects: [], actions: [], categoryColors: {} };
+  state.data = { projects: [], actions: [], categories: {} };
   state.categoryFilter = { actions: null, projects: null };
   hideLoading();
   navigate({ view: "landing" }, { replace: true });
@@ -1667,6 +2170,7 @@ function wireEvents() {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.defaultPrevented) return;
     const a = e.target.closest("a");
     if (!a) return;
+    if (a.hasAttribute("download")) return; // let download links (e.g. the import schema) work
     const href = a.getAttribute("href");
     if (!href || !href.startsWith("/") || href.startsWith("//")) return; // external/protocol-relative
     if (a.target && a.target !== "_self") return;
@@ -1696,16 +2200,32 @@ function wireEvents() {
   }
 
   $("#list-create").addEventListener("click", () => {
-    navigate({ view: "create", kind: state.listKind, origin: { view: "list", kind: state.listKind } });
+    const kind = state.listKind;
+    // If the list is filtered to a single category, default the new item to it.
+    navigate({
+      view: "create",
+      kind,
+      origin: { view: "list", kind },
+      presetCategory: singleFilteredCategory(kind),
+    });
   });
 
-  // Category filter: funnel button toggles an inline menu of categories (+ All).
+  // Category filter: funnel button toggles an inline tickbox menu. All / None set
+  // the whole selection; tapping a row toggles that category (menu stays open).
   $("#list-filter").addEventListener("click", () => toggleFilterMenu());
   $("#list-filter-menu").addEventListener("click", (e) => {
+    const kind = state.listKind;
+    const mini = e.target.closest(".filter-mini");
+    if (mini) {
+      state.categoryFilter[kind] = mini.dataset.act === "none" ? new Set() : null;
+      syncFilterChecks();
+      renderList();
+      return;
+    }
     const opt = e.target.closest(".filter-opt");
     if (!opt) return;
-    state.categoryFilter[state.listKind] = opt.dataset.cat || null;
-    closeFilterMenu();
+    toggleFilterKey(kind, opt.dataset.cat);
+    syncFilterChecks();
     renderList();
   });
   // Close the filter menu on any click outside it.
@@ -1773,7 +2293,10 @@ function wireEvents() {
     closeItemMenu();
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") closeItemMenu();
+    if (e.key === "Escape") {
+      closeItemMenu();
+      if (!$("#catedit-overlay").hidden) closeCatEditDialog();
+    }
   });
   window.addEventListener("scroll", closeItemMenu, true);
   window.addEventListener("resize", closeItemMenu);
@@ -1851,6 +2374,23 @@ function wireEvents() {
 
   $("#create-back").addEventListener("click", () => goBack(state.createOrigin));
   $("#create-form").addEventListener("submit", handleCreateSubmit);
+  // With the keyboard open, the create view is fixed and self-contained, so the
+  // page itself must stay at scroll 0. iOS nonetheless sometimes scrolls the
+  // document to reveal a focused field — and drags the fixed view (header and
+  // all) along with it, which after a few focus changes shows up as "the whole
+  // page scrolled". Undo any such page scroll after each focus (a couple of
+  // delayed passes catch iOS's asynchronous scroll). The inner form scroller is
+  // untouched, so the focused field stays revealed.
+  $("#create-form").addEventListener("focusin", () => {
+    const resetPageScroll = () => {
+      if (document.body.classList.contains("kb-open") && (window.scrollX || window.scrollY)) {
+        window.scrollTo(0, 0);
+      }
+    };
+    requestAnimationFrame(resetPageScroll);
+    setTimeout(resetPageScroll, 100);
+    setTimeout(resetPageScroll, 300);
+  });
   // Name is single-line: Enter submits (same as tapping Add/Save) instead of
   // inserting a newline. (Description keeps normal multi-line behavior.)
   $("#create-title").addEventListener("keydown", (e) => {
@@ -1903,6 +2443,36 @@ function wireEvents() {
   $("#iphone-back").addEventListener("click", () => goBack({ view: "account" }));
   $("#homelink-copy").addEventListener("click", () => copyLinkField($("#homelink-url"), $("#homelink-copy")));
   $("#quicklink-copy").addEventListener("click", () => copyLinkField($("#quicklink-url"), $("#quicklink-copy")));
+  $("#icon-mode").addEventListener("click", (e) => {
+    const seg = e.target.closest(".segment");
+    if (seg) setIphoneIconMode(seg.dataset.icon);
+  });
+
+  // Import page (reached from Account). The schema link is a plain download (the
+  // SPA link handler skips [download] anchors). Files arrive via drop or picker.
+  $("#account-import").addEventListener("click", () => navigate({ view: "import" }));
+  $("#import-back").addEventListener("click", () => goBack({ view: "account" }));
+  $("#import-choose").addEventListener("click", () => $("#import-file").click());
+  $("#import-file").addEventListener("change", (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (file) importFromFile(file);
+  });
+  const importDrop = $("#import-drop");
+  const setDragover = (on) => importDrop.classList.toggle("is-dragover", on);
+  importDrop.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    setDragover(true);
+  });
+  importDrop.addEventListener("dragleave", (e) => {
+    // Ignore dragleave fired when moving over a child element.
+    if (e.target === importDrop) setDragover(false);
+  });
+  importDrop.addEventListener("drop", (e) => {
+    e.preventDefault();
+    setDragover(false);
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (file) importFromFile(file);
+  });
 
   // Review screen.
   $("#sidebar-review").addEventListener("click", startReview);
@@ -1941,6 +2511,73 @@ function wireEvents() {
     }
   });
 
+  // Categories manager (sidebar entry on desktop, home icon on mobile + screens).
+  $("#sidebar-categories").addEventListener("click", () => navigate({ view: "categories" }));
+  $("#home-categories").addEventListener("click", () => navigate({ view: "categories" }));
+  $("#categories-back").addEventListener("click", () => goBack({ view: "home" }));
+  $("#category-back").addEventListener("click", () => goBack({ view: "categories" }));
+  // The + in a category view creates a new item defaulting to that category.
+  $("#category-create").addEventListener("click", () => {
+    const name = state.categoryName;
+    navigate({ view: "create", kind: "actions", origin: { view: "category", name }, presetCategory: name });
+  });
+
+  // The + in the Categories header opens the dialog in "new" mode.
+  $("#cat-add").addEventListener("click", () => openCatEditDialog("new"));
+
+  const catMgrList = $("#categories-list");
+  catMgrList.addEventListener("click", (e) => {
+    const row = e.target.closest(".cat-mgr-row");
+    if (!row) return;
+    const name = row.dataset.name;
+    if (e.target.closest(".cat-mgr-del")) return deleteCategoryByName(name);
+    if (e.target.closest(".cat-mgr-edit")) return openCatEditDialog("edit", name);
+    navigate({ view: "category", name }); // clicking the row opens the category
+  });
+  catMgrList.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const row = e.target.closest(".cat-mgr-row");
+    // Let the edit/delete buttons handle their own keyboard activation.
+    if (!row || e.target.closest("button")) return;
+    e.preventDefault();
+    navigate({ view: "category", name: row.dataset.name });
+  });
+
+  // Category create/edit dialog.
+  $("#catedit-save").addEventListener("click", confirmCatEdit);
+  $("#catedit-cancel").addEventListener("click", closeCatEditDialog);
+  $("#catedit-overlay").addEventListener("click", (e) => {
+    if (e.target.id === "catedit-overlay") closeCatEditDialog();
+  });
+  $("#catedit-name").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.isComposing) {
+      e.preventDefault();
+      confirmCatEdit();
+    }
+  });
+  $("#catedit-colors").addEventListener("click", (e) => {
+    const sw = e.target.closest(".cat-swatch");
+    if (!sw) return;
+    catEditColor = sw.dataset.color;
+    buildCatEditColors();
+  });
+
+  // Single-category view: tapping an item opens its detail.
+  for (const ul of [$("#category-actions"), $("#category-projects")]) {
+    const openFromRow = (e) => {
+      const main = e.target.closest(".item-main");
+      if (!main) return;
+      const li = main.closest("li[data-id]");
+      if (li) navigate({ view: "detail", kind: li.dataset.kind, id: li.dataset.id });
+    };
+    ul.addEventListener("click", openFromRow);
+    ul.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      openFromRow(e);
+    });
+  }
+
   // Desktop sidebar (data-nav links handled by the loop above).
   $("#sidebar-account").addEventListener("click", () => navigate({ view: "account" }));
   $("#sidebar-logout").addEventListener("click", handleLogout);
@@ -1957,7 +2594,7 @@ function wireEvents() {
 setUnauthorizedHandler(() => {
   log.warn("unauthorized: clearing session and showing login");
   state.user = null;
-  state.data = { projects: [], actions: [], categoryColors: {} };
+  state.data = { projects: [], actions: [], categories: {} };
   history.replaceState({ depth: 0 }, "", "/login");
   renderedPath = location.pathname;
   showLogin("Your session has expired. Please sign in again.");
@@ -1969,6 +2606,8 @@ async function boot() {
   // already correct from the inline <head> script + CSS; this mainly resyncs the
   // browser-chrome color using matchMedia (reliable here, unlike at <head> time).
   applyTheme(getThemePref());
+  // If opened via a "dark icon" link, use the dark bear for the Home Screen icon.
+  applyHomeIconFromUrl();
   // Flag installed (standalone / Add-to-Home-Screen) launches so the home screen
   // can use a static full-screen height (avoids the iOS standalone launch gap).
   if (navigator.standalone === true || (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches)) {

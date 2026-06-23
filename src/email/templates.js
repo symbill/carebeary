@@ -49,6 +49,28 @@ const DARK = {
   chipBg: 'rgba(255,125,58,0.17)',
 };
 
+// Default category color (matches the web client) used when a category has no
+// recorded color, so the bar/bubble always render with something sensible.
+const DEFAULT_CATEGORY_COLOR = '#4f9e6a';
+
+// The hex color for a category name, from the user's central category map.
+function categoryColor(name, categories) {
+  if (!name) return null;
+  const info = categories && categories[name];
+  return (info && info.color) || DEFAULT_CATEGORY_COLOR;
+}
+
+// A readable ink (dark or light) for text/outline on a given background color.
+// Ported from the web client so the category bubbles read identically.
+function contrastInk(hex) {
+  const c = String(hex).replace('#', '');
+  if (c.length !== 6) return '#2a1c0b';
+  const ch = (i) => parseInt(c.slice(i, i + 2), 16) / 255;
+  const lin = (v) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+  const lum = 0.2126 * lin(ch(0)) + 0.7152 * lin(ch(2)) + 0.0722 * lin(ch(4));
+  return lum > 0.5 ? '#2a1c0b' : '#fff8ee';
+}
+
 // ----- date helpers (timezone-aware, no external deps) -----
 
 function zonedParts(date, tz) {
@@ -201,13 +223,17 @@ function heroHeader(subtitle, linkUrl) {
   );
 }
 
-function categoryBadge(category) {
-  if (!category) {
-    return `<span class="cb-muted" style="color:${THEME.muted};font-style:italic;font-size:14px;">none</span>`;
-  }
+// Category "bubble" filled with the category's own color (contrasting ink for
+// text + outline), mirroring the web list chip. No `cb-chip` class here on
+// purpose: the category color is the same in light and dark, so we don't want
+// the dark-mode chip override to repaint it.
+function categoryBadge(category, color) {
+  if (!category) return ''; // no category -> leave the cell empty
+  const bg = color || DEFAULT_CATEGORY_COLOR;
+  const ink = contrastInk(bg);
   return (
-    `<span class="cb-chip" style="display:inline-block;padding:3px 11px;border:1px solid ${THEME.goldSoft};` +
-    `border-radius:11px;background:${THEME.chipBg};color:${THEME.maroon};font-size:13px;` +
+    `<span style="display:inline-block;padding:3px 11px;border:1px solid ${ink};` +
+    `border-radius:11px;background:${bg};color:${ink};font-size:13px;` +
     `font-family:${THEME.sans};white-space:nowrap;">${esc(category)}</span>`
   );
 }
@@ -223,12 +249,15 @@ function tdStyle() {
   return `padding:13px 14px;font-family:${THEME.sans};font-size:16px;vertical-align:top;border-top:1px solid ${THEME.line};`;
 }
 
-function itemsTable(items, tz, now) {
+function itemsTable(items, tz, now, categories) {
   if (!items.length) {
     return `<p class="cb-muted" style="margin:6px 0 0;color:${THEME.muted};font-style:italic;font-size:15px;font-family:${THEME.sans};">Nothing here.</p>`;
   }
+  // A narrow first column is the per-category color bar (mirrors the web list's
+  // left bar). Its header cell is just the maroon header strip.
   const head =
     `<tr>` +
+    `<th style="background:${THEME.maroon};padding:0;font-size:0;line-height:0;">&nbsp;</th>` +
     `<th align="left" style="${thStyle()}">Item</th>` +
     `<th align="left" style="${thStyle()}">Category</th>` +
     `<th align="right" style="${thStyle()}">Created</th>` +
@@ -241,23 +270,28 @@ function itemsTable(items, tz, now) {
       const zebra = i % 2 ? THEME.rowA : THEME.rowB;
       const c = createdLabel(it.created, tz, now);
       const created = c.relative ? `<span style="font-style:italic;">${esc(c.text)}</span>` : esc(c.text);
+      const catColor = categoryColor(it.category, categories);
+      // The bar uses the category's color (transparent when uncategorized). It's
+      // set inline on the cell so the dark-mode row/border overrides leave it be.
+      const bar = catColor || 'transparent';
       return (
         `<tr class="${rowClass}" style="background:${zebra};">` +
+        `<td class="cb-border" style="padding:0;background:${bar};font-size:0;line-height:0;border-top:1px solid ${THEME.line};">&nbsp;</td>` +
         `<td class="cb-ink cb-border" style="${tdStyle()}${cellWrap}color:${THEME.ink};font-weight:600;">${esc(it.title)}</td>` +
-        `<td class="cb-border" style="${tdStyle()}${cellWrap}">${categoryBadge(it.category)}</td>` +
+        `<td class="cb-border" style="${tdStyle()}${cellWrap}">${categoryBadge(it.category, catColor)}</td>` +
         `<td class="cb-muted cb-border" style="${tdStyle()}text-align:right;color:${THEME.muted};white-space:nowrap;font-size:13px;">${created}</td>` +
         `</tr>`
       );
     })
     .join('');
 
-  // Fixed layout with explicit column widths so the 3 columns always fit narrow
+  // Fixed layout with explicit column widths so the columns always fit narrow
   // (mobile) widths instead of overflowing off-screen.
   return (
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" ` +
     `class="cb-border cb-itable" style="width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;` +
     `border:1px solid ${THEME.line};border-radius:10px;overflow:hidden;">` +
-    `<colgroup><col style="width:46%;"><col style="width:26%;"><col style="width:28%;"></colgroup>` +
+    `<colgroup><col style="width:13px;"><col style="width:44%;"><col style="width:24%;"><col style="width:30%;"></colgroup>` +
     `<thead>${head}</thead><tbody>${rows}</tbody></table>`
   );
 }
@@ -392,7 +426,15 @@ export function buildPasswordResetEmail({ email, url, timezone = 'UTC' }) {
  * each in a compact table. The bear hero links into the app; weekly emails also
  * lead with a big "Start weekly review" button.
  */
-export function buildSummary({ projects, actions, type = 'daily', timezone = 'UTC', now = new Date(), publicUrl = '' }) {
+export function buildSummary({
+  projects,
+  actions,
+  categories = {},
+  type = 'daily',
+  timezone = 'UTC',
+  now = new Date(),
+  publicUrl = '',
+}) {
   const tz = timezone || 'UTC';
   const dateLabel = formatLong(now, tz);
   const mdLabel = formatNumericMd(now, tz);
@@ -403,19 +445,19 @@ export function buildSummary({ projects, actions, type = 'daily', timezone = 'UT
   const appUrl = `${base}/`;
   const accountUrl = `${base}/account`;
 
-  const html = renderHtml({ type, projects, actions, tz, now, reviewUrl, appUrl, accountUrl });
+  const html = renderHtml({ type, projects, actions, categories, tz, now, reviewUrl, appUrl, accountUrl });
   const text = renderText({ type, mdLabel, dateLabel, projects, actions, tz, now, reviewUrl, appUrl, accountUrl });
   return { subject, html, text };
 }
 
-function renderHtml({ type, projects, actions, tz, now, reviewUrl, appUrl, accountUrl }) {
+function renderHtml({ type, projects, actions, categories, tz, now, reviewUrl, appUrl, accountUrl }) {
   // Weekly leads with the review CTA; daily relies on the linked bear hero.
   const lead = type === 'weekly' ? ctaRow('Start weekly review', reviewUrl) : '';
 
   const body =
     lead +
-    sectionCard('Next Actions', actions.length, itemsTable(actions, tz, now)) +
-    sectionCard('Projects', projects.length, itemsTable(projects, tz, now));
+    sectionCard('Next Actions', actions.length, itemsTable(actions, tz, now, categories)) +
+    sectionCard('Projects', projects.length, itemsTable(projects, tz, now, categories));
 
   return emailShell({ bodyRows: body, tz, footerNote: 'Sent by Carebeary', heroLink: appUrl, prefsUrl: accountUrl });
 }

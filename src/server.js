@@ -48,7 +48,9 @@ async function main() {
   // Security headers (CSP w/ per-request nonce, HSTS, nosniff, framing) on every
   // response, including static assets and the SPA shell.
   app.use(securityHeaders);
-  app.use(express.json({ limit: '256kb' }));
+  // 2mb leaves generous headroom for bulk imports (POST /api/import) while still
+  // bounding request size; ordinary GTD writes are tiny.
+  app.use(express.json({ limit: '2mb' }));
 
   // Request logging: method, path, status and duration (never logs credentials).
   app.use((req, res, next) => {

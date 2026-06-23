@@ -4,6 +4,12 @@
 // backups in data/users/<userId>/backups/. Items are projects or next actions:
 //   { id, title, description, category, created, modified, deleted }
 // Soft-deleted items keep a `deleted` timestamp and are filtered out of reads.
+//
+// Categories are stored centrally per user as a dictionary keyed by name:
+//   categories: { "<name>": { color: "#rrggbb" } }
+// The color lives on the category (not the item), so it is shared by every item
+// that uses that name. A category persists even when no item references it (e.g.
+// after deleting the last item that used it); it is only removed explicitly.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,13 +17,36 @@ import crypto from 'node:crypto';
 import { logger } from './logger.js';
 import { atomicWriteJson, backupFile, loadJsonWithRecovery, quarantineFile } from './jsonstore.js';
 
-const SCHEMA_VERSION = 1;
+// v2 introduced the central `categories` dictionary, migrating from the older
+// flat `categoryColors` map (handled transparently in normalize()).
+const SCHEMA_VERSION = 2;
 const KEEP_BACKUPS = 100;
 
 const isValidGtdDoc = (doc) => doc && typeof doc === 'object' && !Array.isArray(doc);
 
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 const isHexColor = (v) => typeof v === 'string' && HEX_RE.test(v);
+
+// Theme-friendly preset colors, used to assign a fresh, distinct color to a
+// category that has none yet (kept in sync with the client's palette).
+const CATEGORY_PALETTE = [
+  '#d1493f', '#e8651e', '#e0992a', '#c9a227', '#b5651d',
+  '#8aa63c', '#5f9e4f', '#4f9e6a', '#3fa07a', '#2f9e8f',
+  '#2b8aa0', '#3f88c5', '#4f6bd0', '#5b6b9e', '#6d5bd0',
+  '#8a52c4', '#a84fb0', '#c2186a', '#d14d7e', '#cf6b5e',
+  '#8a5a2b', '#6f6240', '#5f7a52', '#6b7280', '#4b5563',
+];
+const DEFAULT_CATEGORY_COLOR = '#4f9e6a';
+
+// The first palette color not already used by an existing category, so a new
+// category gets a distinct color. Falls back to the default when all are taken.
+function pickCategoryColor(categories) {
+  const used = new Set(Object.values(categories).map((c) => (c && c.color ? c.color.toLowerCase() : '')));
+  for (const color of CATEGORY_PALETTE) {
+    if (!used.has(color)) return color;
+  }
+  return DEFAULT_CATEGORY_COLOR;
+}
 
 let state = {
   config: null,
@@ -30,15 +59,39 @@ function nowISO() {
 }
 
 function emptyData() {
-  // categoryColors maps a category name -> hex color, shared across all items
-  // that use that category name (not stored per item).
-  return { version: SCHEMA_VERSION, projects: [], actions: [], categoryColors: {} };
+  // `categories` maps a category name -> { color }, shared across all items that
+  // use that name (the color is per category, never stored on the item).
+  return { version: SCHEMA_VERSION, projects: [], actions: [], categories: {} };
 }
 
-function setCategoryColorIn(entry, name, color) {
-  if (typeof name === 'string' && name && isHexColor(color)) {
-    entry.data.categoryColors[name] = color.toLowerCase();
+// Returns a shallow-cloned copy of the categories dict (nested objects copied),
+// safe to hand to callers without exposing the internal store object.
+function copyCategories(categories) {
+  const out = {};
+  for (const [name, info] of Object.entries(categories || {})) out[name] = { ...info };
+  return out;
+}
+
+// Ensures a category exists in the central dict. When `color` is a valid hex it
+// is applied (creating or updating); otherwise a missing category is seeded with
+// a fresh palette color and an existing one is left untouched.
+function ensureCategory(entry, name, color) {
+  if (typeof name !== 'string' || !name) return;
+  const cats = entry.data.categories;
+  if (!cats[name]) {
+    cats[name] = { color: isHexColor(color) ? color.toLowerCase() : pickCategoryColor(cats) };
+  } else if (isHexColor(color)) {
+    cats[name].color = color.toLowerCase();
   }
+}
+
+// A category name not already taken, disambiguating a collision as "name (2)",
+// "name (3)", and so on. Used so a rename never silently merges into another.
+function uniqueCategoryName(categories, base) {
+  if (!Object.prototype.hasOwnProperty.call(categories, base)) return base;
+  let n = 2;
+  while (Object.prototype.hasOwnProperty.call(categories, `${base} (${n})`)) n += 1;
+  return `${base} (${n})`;
 }
 
 function isActive(item) {
@@ -59,7 +112,9 @@ function pathsFor(userId) {
 
 function normalize(parsed) {
   const data = emptyData();
-  data.version = Number(parsed.version) || SCHEMA_VERSION;
+  // Always normalize to the current schema in memory; legacy docs are upgraded
+  // transparently here and written out on the user's next mutation.
+  data.version = SCHEMA_VERSION;
   for (const kind of ['projects', 'actions']) {
     const list = Array.isArray(parsed[kind]) ? parsed[kind] : [];
     data[kind] = list.map((it) => ({
@@ -76,10 +131,29 @@ function normalize(parsed) {
       deleted: it.deleted || null,
     }));
   }
-  const colors = parsed.categoryColors;
-  if (colors && typeof colors === 'object' && !Array.isArray(colors)) {
-    for (const [name, color] of Object.entries(colors)) {
-      if (name && isHexColor(color)) data.categoryColors[name] = String(color).toLowerCase();
+  // Central categories. Prefer the v2 `categories` dict; otherwise migrate the
+  // legacy flat `categoryColors` map ({ name -> hex }) into it.
+  const cats = data.categories;
+  const src = parsed.categories;
+  if (src && typeof src === 'object' && !Array.isArray(src)) {
+    for (const [name, info] of Object.entries(src)) {
+      if (!name || typeof name !== 'string') continue;
+      const color = info && isHexColor(info.color) ? String(info.color).toLowerCase() : null;
+      cats[name] = { color: color || pickCategoryColor(cats) };
+    }
+  } else {
+    const legacy = parsed.categoryColors;
+    if (legacy && typeof legacy === 'object' && !Array.isArray(legacy)) {
+      for (const [name, color] of Object.entries(legacy)) {
+        if (name && isHexColor(color)) cats[name] = { color: String(color).toLowerCase() };
+      }
+    }
+  }
+  // Seed any category referenced by an item but missing from the dict (e.g.
+  // legacy data where a category never had a color recorded).
+  for (const kind of ['projects', 'actions']) {
+    for (const it of data[kind]) {
+      if (it.category && !cats[it.category]) cats[it.category] = { color: pickCategoryColor(cats) };
     }
   }
   return data;
@@ -168,7 +242,7 @@ export function getActive(userId) {
     version: entry.data.version,
     projects: entry.data.projects.filter(isActive),
     actions: entry.data.actions.filter(isActive),
-    categoryColors: { ...entry.data.categoryColors },
+    categories: copyCategories(entry.data.categories),
   };
 }
 
@@ -188,7 +262,8 @@ export function addItem(userId, kind, { title, category, description, someday, c
       deleted: null,
     };
     list.unshift(item); // new items go to the top
-    if (item.category && categoryColor) setCategoryColorIn(entry, item.category, categoryColor);
+    // Make sure the item's category exists centrally (applying any chosen color).
+    if (item.category) ensureCategory(entry, item.category, categoryColor);
     logger.info(`[store] ${userId} added ${kind.slice(0, -1)} ${item.id} title="${item.title}"`);
     return item;
   });
@@ -215,11 +290,107 @@ export function updateItem(userId, kind, id, patch) {
     if (Object.prototype.hasOwnProperty.call(patch, 'category')) item.category = patch.category || null;
     if (Object.prototype.hasOwnProperty.call(patch, 'description')) item.description = patch.description || null;
     if (Object.prototype.hasOwnProperty.call(patch, 'someday')) item.someday = !!patch.someday;
-    // A chosen color applies to the item's category name (shared across items).
-    if (item.category && patch.categoryColor) setCategoryColorIn(entry, item.category, patch.categoryColor);
+    // Ensure the (possibly new) category exists; a chosen color applies to that
+    // category name, shared across every item that uses it.
+    if (item.category) ensureCategory(entry, item.category, patch.categoryColor);
     item.modified = nowISO();
     logger.info(`[store] ${userId} updated ${(toKind || kind).slice(0, -1)} ${id}`);
     return item;
+  });
+}
+
+/**
+ * Creates a new (item-less) category. Fails if the name already exists so the
+ * caller can tell the user. Returns { ok } or { ok: false, reason }.
+ */
+export function createCategory(userId, name, color) {
+  return mutate(userId, async (entry) => {
+    if (typeof name !== 'string' || !name) return { ok: false, reason: 'invalid' };
+    const cats = entry.data.categories;
+    if (Object.prototype.hasOwnProperty.call(cats, name)) return { ok: false, reason: 'exists' };
+    cats[name] = { color: isHexColor(color) ? color.toLowerCase() : pickCategoryColor(cats) };
+    logger.info(`[store] ${userId} created category "${name}"`);
+    return { ok: true };
+  });
+}
+
+/**
+ * Renames a category, updating every item that uses it. Never merges: if the
+ * requested name is already taken it is disambiguated ("name (2)", ...), so the
+ * renamed category stays distinct. Returns { ok, name, disambiguated, affected }
+ * where `name` is the final (possibly disambiguated) name.
+ */
+export function renameCategory(userId, from, to) {
+  return mutate(userId, async (entry) => {
+    const cats = entry.data.categories;
+    if (typeof from !== 'string' || !cats[from]) {
+      logger.warn(`[store] ${userId} renameCategory: "${from}" not found`);
+      return { ok: false, reason: 'not-found' };
+    }
+    const requested = String(to);
+    if (requested === from) return { ok: true, name: from, disambiguated: false, affected: 0 };
+
+    // Remove the source first so it never counts as a collision, then pick a free
+    // name (appending " (2)" etc. when the requested name already exists).
+    const info = cats[from];
+    delete cats[from];
+    const target = uniqueCategoryName(cats, requested);
+    cats[target] = { ...info };
+
+    const ts = nowISO();
+    let affected = 0;
+    for (const kind of ['projects', 'actions']) {
+      for (const it of entry.data[kind]) {
+        if (it.category === from) {
+          it.category = target;
+          it.modified = ts;
+          affected += 1;
+        }
+      }
+    }
+    const disambiguated = target !== requested;
+    logger.info(
+      `[store] ${userId} renamed category "${from}" -> "${target}"` +
+        `${disambiguated ? ` (requested "${requested}", already in use)` : ''} (${affected} items)`
+    );
+    return { ok: true, name: target, disambiguated, affected };
+  });
+}
+
+/** Sets a category's color (shared by every item that uses it). */
+export function recolorCategory(userId, name, color) {
+  return mutate(userId, async (entry) => {
+    const cats = entry.data.categories;
+    if (typeof name !== 'string' || !cats[name]) return { ok: false, reason: 'not-found' };
+    if (!isHexColor(color)) return { ok: false, reason: 'bad-color' };
+    cats[name].color = color.toLowerCase();
+    logger.info(`[store] ${userId} recolored category "${name}" -> ${color.toLowerCase()}`);
+    return { ok: true };
+  });
+}
+
+/**
+ * Deletes a category and removes the tag from every item that used it (the items
+ * themselves are kept). Returns { ok, affected } with the count of items changed.
+ */
+export function deleteCategory(userId, name) {
+  return mutate(userId, async (entry) => {
+    const cats = entry.data.categories;
+    if (typeof name !== 'string' || !cats[name]) return { ok: false, reason: 'not-found' };
+    delete cats[name];
+    const ts = nowISO();
+    let affected = 0;
+    for (const kind of ['projects', 'actions']) {
+      for (const it of entry.data[kind]) {
+        if (it.category === name) {
+          it.category = null;
+          it.modified = ts;
+          affected += 1;
+        }
+      }
+    }
+    logger.info(`[store] ${userId} deleted category "${name}" (untagged ${affected} items)`);
+    return { ok: true, affected };
   });
 }
 
@@ -277,6 +448,39 @@ export function reorder(userId, kind, ids) {
     list.push(...ordered, ...deleted);
     logger.info(`[store] ${userId} reordered ${kind} (${ordered.length} active items)`);
     return true;
+  });
+}
+
+/**
+ * Appends a batch of imported items (each { kind, title, category, description,
+ * someday }) to the user's existing data in a single write. New items are added
+ * to the end of their list in the given order. Returns counts of what was added.
+ */
+export function importItems(userId, items) {
+  return mutate(userId, async (entry) => {
+    const ts = nowISO();
+    const fresh = { projects: [], actions: [] };
+    for (const it of items) {
+      const kind = it.kind === 'projects' ? 'projects' : 'actions';
+      const item = {
+        id: crypto.randomUUID(),
+        title: it.title,
+        description: it.description || null,
+        category: it.category || null,
+        someday: kind === 'projects' ? !!it.someday : false,
+        reviewed: null,
+        created: ts,
+        modified: ts,
+        deleted: null,
+      };
+      if (item.category) ensureCategory(entry, item.category, it.categoryColor);
+      fresh[kind].push(item);
+    }
+    // Append the imported items (preserving their order) after existing ones.
+    entry.data.projects = [...entry.data.projects, ...fresh.projects];
+    entry.data.actions = [...entry.data.actions, ...fresh.actions];
+    logger.info(`[store] ${userId} imported ${fresh.projects.length} projects, ${fresh.actions.length} actions`);
+    return { added: fresh.projects.length + fresh.actions.length, projects: fresh.projects.length, actions: fresh.actions.length };
   });
 }
 

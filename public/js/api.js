@@ -120,6 +120,13 @@ export const api = {
     }),
   deleteItem: (kind, id) => request("DELETE", "/" + kind + "/" + encodeURIComponent(id)),
   reorder: (kind, ids) => request("PUT", "/" + kind + "/order", { ids }),
+  // ----- categories (central per-user dictionary) -----
+  createCategory: (name, color) => request("POST", "/categories", { name, ...(color ? { color } : {}) }),
+  // patch is { newName } to rename and/or { color } to recolor.
+  updateCategory: (name, patch) => request("PUT", "/categories", { name, ...patch }),
+  deleteCategory: (name) => request("DELETE", "/categories", { name }),
+  // Bulk-import a batch of items (appended to existing data).
+  importItems: (items) => request("POST", "/import", { items }),
   // Mark an item reviewed (or clear it) during a Review pass.
   markReviewed: (kind, id, reviewed = true) =>
     request("POST", "/" + kind + "/" + encodeURIComponent(id) + "/review", { reviewed }),

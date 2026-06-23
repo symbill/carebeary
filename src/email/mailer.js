@@ -90,12 +90,13 @@ export async function sendPasswordResetEmail({ config, user, token }) {
  */
 export async function sendSummaryToUser({ config, store, user, type }) {
   assertSmtp(config);
-  const { projects, actions } = store.getActive(user.id);
+  const { projects, actions, categories } = store.getActive(user.id);
   const timezone = user.timezone || config.email.timezone;
   logger.info(`[email] building ${type} summary for ${user.email} (${projects.length}p/${actions.length}a)`);
   const { subject, html, text } = buildSummary({
     projects,
     actions,
+    categories,
     type,
     timezone,
     now: new Date(),

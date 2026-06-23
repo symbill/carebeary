@@ -399,8 +399,38 @@ body {
 .home-info:active {
   transform: scale(0.95);
 }
+/* Mirror of the (i): a Categories shortcut at the bottom-left of the home screen
+   (mobile entry; on desktop the sidebar carries it, so it's hidden there). */
+.home-categories {
+  position: absolute;
+  left: calc(var(--safe-left) + 14px);
+  bottom: calc(var(--safe-bottom) + 12px);
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--surface-border-soft);
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, transform 0.08s ease;
+}
+.home-categories svg {
+  width: 22px;
+  height: 22px;
+  color: var(--gold-soft);
+}
+.home-categories:hover {
+  background: var(--hover-bg);
+  border-color: var(--gold-soft);
+}
+.home-categories:active {
+  transform: scale(0.95);
+}
 @media (min-width: 960px) {
-  body.is-authed .home-info {
+  body.is-authed .home-info,
+  body.is-authed .home-categories {
     display: none;
   }
 }
@@ -810,7 +840,14 @@ body {
 .create-scroll {
   flex: 1;
   overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
+  /* Keep scrolling self-contained: when this list hits its top/bottom while iOS
+     is revealing a focused field, the scroll must not chain out to the page/visual
+     viewport (which is what eventually pans the whole view, header and all). */
+  overscroll-behavior: contain;
+  /* NOTE: deliberately no `-webkit-overflow-scrolling: touch` here. On iOS that
+     property turns this scroll area into its own stacking context, which trapped
+     the category dropdown (z-index 20) *behind* the fixed footer (z-index 6).
+     Momentum scrolling is the default on modern iOS, so we don't need it. */
   padding: 18px 18px 120px;
 }
 .segmented {
@@ -931,11 +968,56 @@ select.field {
   padding: 12px 18px calc(var(--safe-bottom) + 12px);
   background: linear-gradient(180deg, rgba(239, 228, 207, 0), var(--parchment) 38%);
   z-index: 6;
-  transition: transform 0.12s ease-out;
+  /* No transform transition: the footer is repositioned every frame to track the
+     keyboard, so an easing transition just lags and oscillates (jitter). */
 }
 .create-footer .btn {
   max-width: 720px;
   margin: 0 auto;
+}
+
+/* Mobile create/edit tweaks: claw back vertical space when room is tight. */
+@media (max-width: 959px) {
+  /* A slightly shorter Name field so more of the form fits. */
+  .field-title {
+    padding-top: 9px;
+    padding-bottom: 9px;
+  }
+
+  /* When the keyboard is open, pin the create view to exactly the visible area
+     above it (vars published by app.js). This keeps the scrollable list entirely
+     above the keyboard, so iOS reveals focused fields by scrolling that list
+     instead of panning the whole page (header and all). The translateY re-glues
+     the view to the visible area if iOS still pans. The footer becomes absolute
+     within this view, so it always rests just above the keyboard. */
+  body.kb-open #view-create {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: var(--vv-height, 100dvh);
+    min-height: 0;
+    transform: translateY(var(--vv-top, 0px));
+  }
+  body.kb-open #view-create .create-footer {
+    position: absolute;
+  }
+  /* When the visible area is short (e.g. the keyboard is open; toggled via the
+     `create-cramped` class from app.js), shrink the fixed Add button to a
+     bottom-right half-width pill flush with the edge, with no surrounding
+     padding or backdrop, so the rest of the form stays visible (and tappable)
+     to its left. */
+  body.create-cramped .create-footer {
+    padding: 0;
+    background: none;
+    pointer-events: none; /* let taps fall through to the form on the empty side */
+  }
+  body.create-cramped .create-footer .btn {
+    width: 50%;
+    max-width: none;
+    margin: 0 0 0 auto; /* pin to the right edge */
+    pointer-events: auto;
+  }
 }
 
 /* ---- Category color picker (New/Edit): a square swatch beside the dropdown.
@@ -1102,6 +1184,67 @@ select.field {
   height: 14px;
   border-radius: 4px;
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15) inset;
+}
+/* Multi-select filter: a header row with All / None and a tickbox per category. */
+.filter-head {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+  padding: 2px 4px 6px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.filter-mini {
+  border: none;
+  background: transparent;
+  color: var(--maroon);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.filter-mini:hover {
+  background: var(--chip-bg);
+}
+.filter-empty {
+  margin: 4px 8px 6px;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+.filter-opt-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.filter-check {
+  flex: 0 0 auto;
+  position: relative;
+  width: 17px;
+  height: 17px;
+  border: 2px solid var(--gold-soft);
+  border-radius: 5px;
+  background: var(--card);
+}
+.filter-opt[aria-checked="true"] .filter-check {
+  background: var(--maroon);
+  border-color: var(--maroon);
+}
+.filter-opt[aria-checked="true"] .filter-check::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 1px;
+  width: 4px;
+  height: 8px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
 }
 /* While a category filter is active the list is a subset, so hide the (inert)
    drag handles to signal reordering is paused. */
@@ -2276,4 +2419,190 @@ select.field {
   body.is-authed .review-meta {
     margin: 14px 0;
   }
+}
+
+/* ============================================================
+   Categories manager: a clickable row per category (opens it), with edit
+   (rename + recolor) and delete actions; the header + creates a new one.
+   ============================================================ */
+.cat-mgr-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 620px;
+}
+.cat-mgr-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--surface-item);
+  border: 1.5px solid var(--surface-border-soft);
+  border-radius: 12px;
+  padding: 8px 10px;
+  box-shadow: 0 2px 6px var(--shadow-soft);
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.cat-mgr-row:hover {
+  background: var(--hover-bg);
+  border-color: var(--gold-soft);
+}
+.cat-mgr-row:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.cat-mgr-color {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2);
+}
+.cat-mgr-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cat-mgr-count {
+  flex: 0 0 auto;
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.cat-mgr-btn {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--gold);
+  cursor: pointer;
+}
+.cat-mgr-btn svg {
+  width: 20px;
+  height: 20px;
+}
+.cat-mgr-btn:hover {
+  background: var(--hover-bg);
+}
+.cat-mgr-del {
+  color: var(--maroon);
+}
+.cat-mgr-del:hover {
+  color: var(--danger);
+  background: rgba(192, 57, 43, 0.1);
+}
+/* On narrow phones drop the per-row item count so the name field keeps room. */
+@media (max-width: 480px) {
+  .cat-mgr-count {
+    display: none;
+  }
+}
+
+/* Single-category view: its actions then its projects. */
+.cat-view-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.cat-view-swatch {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2);
+}
+.cat-view-head .detail-title {
+  margin: 0;
+}
+.cat-view-section {
+  margin-bottom: 22px;
+}
+.cat-view-items {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.cat-view-item {
+  margin-bottom: 10px;
+}
+.empty-note-sm {
+  padding: 6px 2px;
+  text-align: left;
+  font-size: 14px;
+}
+
+/* ---- iPhone page: Home Screen icon (light/dark) toggle ---- */
+#icon-mode {
+  margin-bottom: 0;
+}
+/* Both labels stay legible (the create-form segmented dims the inactive one hard). */
+#icon-mode .segment {
+  opacity: 0.55;
+  font-size: 15px;
+}
+#icon-mode .segment.is-active {
+  opacity: 1;
+}
+.iphone-icon-note {
+  margin: 8px 2px 0;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+/* ---- Import screen ---- */
+.import-intro,
+.import-note {
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.55;
+  margin: 0 0 14px;
+}
+.import-note {
+  color: var(--muted);
+  font-size: 14px;
+}
+.import-drop {
+  margin-top: 6px;
+  padding: 26px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+  border: 2px dashed var(--surface-border);
+  border-radius: 14px;
+  background: var(--surface-item);
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.import-drop.is-dragover {
+  border-color: var(--gold);
+  background: var(--chip-bg);
+}
+.import-drop-text {
+  margin: 0;
+  color: var(--muted);
+  font-size: 15px;
+}
+.import-drop .btn {
+  width: fit-content;
+  min-width: 180px;
+}
+#import-status,
+#import-error {
+  margin-top: 14px;
 }

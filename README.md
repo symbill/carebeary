@@ -77,6 +77,7 @@ embrace GTD. Its UI and features are straightforward:
   - Daily summary emails (daily reflection)
   - Weekly interactive review: click through projects one at a time while tweaking
     next actions (weekly clarification)
+- Import actions/projects from other apps
 
 That's about it. I will consider feature requests, but would like to keep it
 somewhat simple.

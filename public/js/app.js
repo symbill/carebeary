@@ -1648,7 +1648,7 @@ function openEdit(kind, id, origin) {
   $("#create-description").value = item.description || "";
   $("#create-someday").checked = !!item.someday;
   setCategorySelection(item.category || "");
-  $("#create-submit").textContent = "Save changes";
+  $("#create-submit").textContent = "Save";
   showView("create");
   focusCreateTitle();
 }

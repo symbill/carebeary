@@ -602,6 +602,11 @@ body {
   /* The category color is a thick left bar drawn as an inset shadow, so it never
      shifts the row content - every item's nib + label stay aligned. */
   box-shadow: 0 2px 6px var(--shadow-soft), inset 18px 0 0 var(--cat-bar, transparent);
+  transition: border-color 0.12s ease;
+}
+/* Hover highlight (mirrors the Categories list): just the border warms up. */
+.item:hover {
+  border-color: var(--gold-soft);
 }
 .item.sortable-ghost {
   opacity: 0.35;
@@ -957,6 +962,73 @@ select.field {
   color: var(--muted);
   margin: 4px 2px 8px;
 }
+/* Small helper text under a field (e.g. the timezone picker). */
+.field-hint {
+  margin: 6px 2px 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+/* Manage-nudge screen (opened from a nudge email link): body copy above the actions. */
+.nudge-manage-text {
+  color: var(--ink);
+  font-size: 15.5px;
+  line-height: 1.6;
+  margin: 0 0 18px;
+}
+
+/* Extra email nudging: the count control revealed under the create-form tickbox. */
+.nudge-detail {
+  margin: -4px 0 14px;
+  padding: 0 2px;
+}
+.nudge-count-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.nudge-count-input {
+  width: 88px;
+  margin-bottom: 0;
+  text-align: center;
+}
+.nudge-count-hint {
+  flex: 1;
+  min-width: 150px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+/* "Send nudge now" test button beside the hint: a small icon that emails the
+   nudge to yourself immediately. */
+.nudge-test-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1.5px solid var(--surface-border-soft);
+  border-radius: 9px;
+  background: var(--card);
+  color: var(--maroon);
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+.nudge-test-btn:hover {
+  border-color: var(--gold-soft);
+  background: var(--hover-bg);
+}
+.nudge-test-btn:active {
+  transform: scale(0.94);
+}
+.nudge-test-btn svg {
+  width: 18px;
+  height: 18px;
+}
 
 /* Keyboard-aware sticky submit: pinned to the bottom and lifted above the
    on-screen keyboard via the VisualViewport API (see app.js). */
@@ -1140,6 +1212,29 @@ select.field {
 #list-filter.is-active {
   color: var(--gold);
   background: rgba(255, 255, 255, 0.18);
+}
+/* Funnel state indicators (no indicator at all when the list is showing
+   everything):
+   - .is-default (subtle): the active filter equals the saved default and the
+     default isn't "show all" — just tint the funnel.
+   - .is-modified (obvious): the filter has been changed away from the saved
+     default (and isn't "show all") — tint plus a bright dot badge. */
+#list-filter.is-default,
+#list-filter.is-modified {
+  position: relative;
+  color: var(--gold);
+  background: rgba(255, 255, 255, 0.18);
+}
+#list-filter.is-modified::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--gold);
+  box-shadow: 0 0 0 2px rgba(94, 20, 20, 0.55);
 }
 .filter-menu {
   position: absolute;
@@ -1665,6 +1760,13 @@ select.field {
   background: var(--danger);
   color: #fff;
 }
+/* Leading glyph inside a text button (e.g. the Settings action buttons). Inherits
+   the button's text color via currentColor and sits just left of the label. */
+.btn-icon {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+}
 
 /* ---- Auth: landing / login / signup ---- */
 #view-login,
@@ -2068,6 +2170,31 @@ select.field {
 .cat-color-grid .cat-swatch {
   width: 100%;
   height: 34px;
+}
+
+/* Category filter defaults dialog: a sub-line under the title, a per-mode
+   explainer, and the (scrollable) tickbox list shown only for include/exclude. */
+.dialog-sub {
+  margin: -8px 0 16px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.filterdef-explain {
+  margin: 0 0 12px;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.filterdef-cats {
+  margin-bottom: 14px;
+}
+#filterdef-cat-list {
+  max-height: 244px;
+  overflow-y: auto;
+}
+#filterdef-cat-list .filter-empty {
+  margin: 4px 8px;
 }
 
 .overlay-loading {

@@ -83,7 +83,9 @@ function styleCatChip(el, color) {
 // Screens reachable without signing in.
 const PUBLIC_VIEWS = new Set(["landing", "login", "signup", "forgot"]);
 // Informational screens anyone can view, signed in or out (no redirect either way).
-const ALWAYS_VIEWS = new Set(["about"]);
+// "nudge" is reached from an email link and is token-authorized, so it must work
+// whether or not the recipient happens to be signed in.
+const ALWAYS_VIEWS = new Set(["about", "features", "nudge"]);
 const isAuthed = () => !!state.user;
 
 const KIND_SINGULAR = { actions: "Action", projects: "Project" };
@@ -161,6 +163,7 @@ function currentSection() {
     case "account":
     case "iphone":
     case "import":
+    case "email":
       return "account";
     default:
       return state.view; // home, etc.
@@ -187,12 +190,18 @@ function pathFor(route) {
       return "/forgot";
     case "about":
       return "/about";
+    case "features":
+      return "/features";
     case "account":
       return "/account";
     case "iphone":
       return "/iphone";
     case "import":
       return "/import";
+    case "email":
+      return "/email";
+    case "nudge":
+      return route.token ? `/nudge/${route.token}` : "/nudge";
     case "review":
       return "/review";
     case "categories":
@@ -224,7 +233,10 @@ function parsePath(pathname) {
   if (parts[0] === "account") return { view: "account" };
   if (parts[0] === "iphone") return { view: "iphone" };
   if (parts[0] === "import") return { view: "import" };
+  if (parts[0] === "email") return { view: "email" };
+  if (parts[0] === "nudge") return { view: "nudge", token: parts[1] || "" };
   if (parts[0] === "about") return { view: "about" };
+  if (parts[0] === "features") return { view: "features" };
   if (parts[0] === "review") return { view: "review" };
   if (parts[0] === "categories") {
     if (parts.length === 1) return { view: "categories" };
@@ -285,6 +297,9 @@ function renderRoute(rawRoute) {
     case "about":
       openAbout();
       break;
+    case "features":
+      showView("features");
+      break;
     case "account":
       openAccount();
       break;
@@ -293,6 +308,12 @@ function renderRoute(rawRoute) {
       break;
     case "import":
       openImport();
+      break;
+    case "email":
+      openEmailSettings();
+      break;
+    case "nudge":
+      openNudgeManage(route.token);
       break;
     case "review":
       openReview();
@@ -442,6 +463,15 @@ function allCategories() {
   );
 }
 
+// The user's saved default category filter for the lists, normalized. `mode` is
+// "all" | "include" | "exclude"; `categories` lists the names the rule applies
+// to (with "" meaning the "no category" bucket).
+function getFilterDefaults() {
+  const fd = state.user && state.user.prefs && state.user.prefs.filterDefaults;
+  if (!fd || (fd.mode !== "include" && fd.mode !== "exclude")) return { mode: "all", categories: [] };
+  return { mode: fd.mode, categories: Array.isArray(fd.categories) ? fd.categories.slice() : [] };
+}
+
 // ---------- list view ----------
 let sortables = [];
 
@@ -548,7 +578,19 @@ function renderList() {
     if (someday.length) sortables.push(makeSortable(somedayEl));
   }
 
-  $("#list-filter").classList.toggle("is-active", !!filter);
+  updateFilterIndicator(kind);
+}
+
+// Reflects the funnel's state: nothing when showing everything, a subtle tint
+// when the active filter matches the saved default, and an obvious dot when the
+// user has changed it away from that default.
+function updateFilterIndicator(kind) {
+  const btn = $("#list-filter");
+  const current = state.categoryFilter[kind];
+  btn.classList.remove("is-active", "is-default", "is-modified");
+  if (!current) return; // showing all -> no indicator at all
+  if (filtersEqual(current, defaultFilterFor(kind))) btn.classList.add("is-default");
+  else btn.classList.add("is-modified");
 }
 
 // Categories actually used by items of a given kind (for that list's filter).
@@ -566,15 +608,43 @@ function filterKeys(kind) {
   return hasUncategorized ? [...keys, ""] : keys;
 }
 
-// Normalizes a selection: when every key is selected we store null ("show all"),
-// so the funnel reads inactive and newly added categories are included too.
-function setListFilter(kind, selected) {
+// Normalizes a selection: when every key is selected it collapses to null
+// ("show all"), so the funnel reads inactive and newly added categories are
+// included too. Returns null or the Set.
+function normalizeFilter(kind, selected) {
   const keys = filterKeys(kind);
-  if (selected && selected.size === keys.length && keys.every((k) => selected.has(k))) {
-    state.categoryFilter[kind] = null;
-  } else {
-    state.categoryFilter[kind] = selected;
-  }
+  if (selected && selected.size === keys.length && keys.every((k) => selected.has(k))) return null;
+  return selected;
+}
+
+function setListFilter(kind, selected) {
+  state.categoryFilter[kind] = normalizeFilter(kind, selected);
+}
+
+// The filter a list should START with, derived from the saved defaults, as a
+// normalized value (null = show all, else a Set of selected keys):
+//   include -> only the chosen categories that exist for this kind
+//   exclude -> every key except the chosen categories
+// "" (no-category bucket) participates like any other key.
+function defaultFilterFor(kind) {
+  const fd = getFilterDefaults();
+  if (fd.mode === "all") return null;
+  const keys = filterKeys(kind);
+  const chosen = new Set(fd.categories);
+  const selected =
+    fd.mode === "include"
+      ? new Set(keys.filter((k) => chosen.has(k)))
+      : new Set(keys.filter((k) => !chosen.has(k)));
+  return normalizeFilter(kind, selected);
+}
+
+// Compares two filter values (each null or a Set of keys) for equality.
+function filtersEqual(a, b) {
+  if (a === b) return true; // both null (show all)
+  if (!a || !b) return false; // exactly one is null
+  if (a.size !== b.size) return false;
+  for (const v of a) if (!b.has(v)) return false;
+  return true;
 }
 
 // Flips one key in the current selection (materializing "all" first when needed).
@@ -701,9 +771,28 @@ async function handleReorder() {
   }
 }
 
+// Views you can return from to a list while staying "within" that list's working
+// context (its items / a new item), where the in-list filter should be kept.
+const LIST_RETURN_VIEWS = new Set(["detail", "edit", "create"]);
+
+// Whether opening a list should keep its current filter rather than resetting to
+// the saved default. True only when returning from viewing/editing/creating an
+// item of this same kind (e.g. the Back arrow from an item) — `state.view` still
+// holds the view we're leaving at this point. Any other entry (Home, the
+// sidebar, the other list, a deep link) re-applies the default.
+function shouldPreserveListFilter(kind) {
+  const prev = state.view;
+  if (!LIST_RETURN_VIEWS.has(prev)) return false;
+  const prevKind = prev === "detail" ? state.detailKind : prev === "edit" ? state.editKind : state.createKind;
+  return prevKind === kind;
+}
+
 function openList(kind) {
+  // Decide before showView() flips state.view to "list".
+  const preserve = shouldPreserveListFilter(kind);
   state.listKind = kind;
   closeFilterMenu();
+  if (!preserve) state.categoryFilter[kind] = defaultFilterFor(kind);
   renderList();
   showView("list");
 }
@@ -1386,7 +1475,9 @@ async function handleReviewActionsReorder() {
 // ---------- create view ----------
 function setCreateKind(kind) {
   state.createKind = kind;
-  for (const seg of document.querySelectorAll(".segment")) {
+  // Only the create form's type segments carry data-type; scope to them so other
+  // segmented controls (iPhone icon, filter defaults) aren't disturbed.
+  for (const seg of document.querySelectorAll(".segment[data-type]")) {
     seg.classList.toggle("is-active", seg.dataset.type === kind);
   }
   // "Someday / maybe" only applies to projects.
@@ -1408,7 +1499,8 @@ function setCategorySelection(value) {
   const label = $("#cat-select-label");
   const dot = $("#cat-select-dot");
   if (value === "") {
-    label.textContent = "None";
+    // The header was removed, so the empty state self-labels the field.
+    label.textContent = "Category: None";
     dot.hidden = true;
   } else if (value === "__new__") {
     // A pending new category created via the dialog: its name lives in the hidden
@@ -1446,7 +1538,7 @@ function buildCategoryMenu() {
     opt.appendChild(t);
     menu.appendChild(opt);
   };
-  addOpt("None", "");
+  addOpt("Category: None", "");
   for (const cat of allCategories()) addOpt(cat, cat, categoryColor(cat));
   addOpt("+ Add new category…", "__new__");
 }
@@ -1471,11 +1563,76 @@ function populateCategories() {
   setCategorySelection("");
 }
 
+// ---- Extra email nudging (create/edit form) ----
+// Parses/clamps a "nudges per day" value to an integer 1-3 (defaults to 1).
+function clampNudgeCount(v) {
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n)) return 1;
+  return Math.min(3, Math.max(1, n));
+}
+
+// A short description of what `n` daily nudges means (times in the user's tz).
+// Returns trusted HTML (the times are emphasized); render with innerHTML.
+function nudgeHint(n) {
+  if (n <= 1) return "email reminder around <i><b>noon</b></i>.";
+  if (n === 2) return "email reminders around <i><b>9 AM</b></i> and <i><b>noon</b></i>.";
+  return "email reminders around <i><b>9 AM</b></i>, <i><b>noon</b></i> and <i><b>4 PM</b></i>.";
+}
+
+// Reflects the nudge tickbox + count in the form: `on` reveals the count detail;
+// `count` (1-3) sets the input and the explanatory hint.
+function setNudgeUI(on, count) {
+  const n = clampNudgeCount(count);
+  $("#create-nudge").checked = !!on;
+  $("#create-nudge-count").value = String(n);
+  $("#create-nudge-detail").hidden = !on;
+  $("#create-nudge-hint").innerHTML = nudgeHint(n);
+}
+
+// The chosen nudge level from the form: 0 when the tickbox is off, else 1-3.
+function getFormNudges() {
+  return $("#create-nudge").checked ? clampNudgeCount($("#create-nudge-count").value) : 0;
+}
+
+// "Send nudge now": emails the current form's item to the signed-in user right
+// away, so they can preview the nudge without waiting for a scheduled hour. When
+// editing an unchanged-kind item, the email's manage link is live.
+async function sendTestNudgeNow() {
+  const title = $("#create-title").value.replace(/[\r\n]+/g, " ").trim();
+  if (!title) {
+    showToast("Enter a name first.");
+    $("#create-title").focus();
+    return;
+  }
+  const kind = state.createKind;
+  const editingSameKind = state.createMode === "edit" && state.editKind === state.createKind;
+  const btn = $("#create-nudge-test");
+  btn.disabled = true;
+  try {
+    const res = await api.sendTestNudge({
+      title,
+      kind,
+      category: resolveCategory(),
+      description: $("#create-description").value.trim() || null,
+      id: editingSameKind ? state.editId : null,
+    });
+    showToast(`Test nudge sent to ${res && res.to ? res.to : "your email"}.`);
+  } catch (err) {
+    if (err.message !== "unauthorized") {
+      log.warn(`test nudge failed: ${err.message}`);
+      showToast(err.message || "Could not send the test nudge.");
+    }
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 function resetCreateForm() {
   $("#create-title").value = "";
   $("#create-description").value = "";
   $("#create-someday").checked = false;
   $("#create-error").hidden = true;
+  setNudgeUI(false, 1);
   populateCategories();
 }
 
@@ -1647,6 +1804,7 @@ function openEdit(kind, id, origin) {
   $("#create-title").value = item.title;
   $("#create-description").value = item.description || "";
   $("#create-someday").checked = !!item.someday;
+  setNudgeUI((item.nudges || 0) > 0, item.nudges || 1);
   setCategorySelection(item.category || "");
   $("#create-submit").textContent = "Save";
   showView("create");
@@ -1677,6 +1835,8 @@ async function handleCreateSubmit(event) {
   const description = $("#create-description").value.trim() || null;
   // Someday / maybe is a project-only flag; an item typed as an action is never someday.
   const someday = kind === "projects" && $("#create-someday").checked;
+  // Extra email-nudging level for this item (0 = off, else 1-3 reminders/day).
+  const nudges = getFormNudges();
   const isEdit = state.createMode === "edit";
   const movedKind = isEdit && kind !== state.editKind;
   log.info(
@@ -1695,9 +1855,10 @@ async function handleCreateSubmit(event) {
         someday,
         toKind: movedKind ? kind : undefined,
         categoryColor: catColor,
+        nudges,
       });
     } else {
-      await api.addItem(kind, { title, category, description, someday, categoryColor: catColor });
+      await api.addItem(kind, { title, category, description, someday, categoryColor: catColor, nudges });
     }
     await refreshData();
     hideLoading();
@@ -1814,10 +1975,110 @@ function openAbout() {
 function openAccount() {
   $("#account-email").textContent = state.user ? state.user.email : "";
   $("#pref-theme").value = getThemePref();
+  showView("account");
+}
+
+// ---------- email notification settings ----------
+// A dedicated screen (reached from Settings) that groups the timezone, the
+// daily/weekly summary opt-ins, and the extra-nudging master toggle.
+function openEmailSettings() {
+  populateTimezones();
+  syncTimezoneSelect();
   syncPrefCheckboxes();
   $("#pref-status").hidden = true;
   $("#pref-error").hidden = true;
-  showView("account");
+  showView("email");
+}
+
+// The browser's best guess at the user's IANA timezone (e.g. "America/New_York").
+function detectedTimezone() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+  } catch {
+    return null;
+  }
+}
+
+// A small fallback list for browsers without Intl.supportedValuesOf.
+const TIMEZONE_FALLBACK = [
+  "UTC",
+  "America/Los_Angeles", "America/Denver", "America/Chicago", "America/New_York",
+  "America/Sao_Paulo", "Europe/London", "Europe/Paris", "Europe/Berlin", "Europe/Moscow",
+  "Asia/Dubai", "Asia/Kolkata", "Asia/Shanghai", "Asia/Tokyo", "Australia/Sydney", "Pacific/Auckland",
+];
+
+function timezoneOptions() {
+  let zones = [];
+  try {
+    if (typeof Intl.supportedValuesOf === "function") zones = Intl.supportedValuesOf("timeZone");
+  } catch {
+    zones = [];
+  }
+  if (!zones || !zones.length) zones = TIMEZONE_FALLBACK.slice();
+  // Make sure the user's saved/detected zone is selectable even if exotic.
+  const here = (state.user && state.user.timezone) || detectedTimezone();
+  if (here && !zones.includes(here)) zones = [here, ...zones];
+  return zones;
+}
+
+let timezoneListBuilt = false;
+function populateTimezones() {
+  const sel = $("#pref-timezone");
+  if (timezoneListBuilt && sel.options.length) return; // the list is static for the session
+  sel.innerHTML = "";
+  for (const z of timezoneOptions()) {
+    const opt = document.createElement("option");
+    opt.value = z;
+    opt.textContent = z.replace(/_/g, " ");
+    sel.appendChild(opt);
+  }
+  timezoneListBuilt = true;
+}
+
+function syncTimezoneSelect() {
+  const sel = $("#pref-timezone");
+  const tz = (state.user && state.user.timezone) || detectedTimezone() || "UTC";
+  if (![...sel.options].some((o) => o.value === tz)) {
+    const opt = document.createElement("option");
+    opt.value = tz;
+    opt.textContent = tz.replace(/_/g, " ");
+    sel.insertBefore(opt, sel.firstChild);
+  }
+  sel.value = tz;
+}
+
+async function saveTimezone(tz) {
+  if (!tz) return;
+  log.info(`email settings: saving timezone ${tz}`);
+  $("#pref-error").hidden = true;
+  try {
+    const res = await api.updateTimezone(tz);
+    if (res && res.user) state.user = res.user;
+    flashPrefSaved();
+  } catch (err) {
+    if (err.message !== "unauthorized") {
+      log.warn(`email settings: saving timezone failed: ${err.message}`);
+      syncTimezoneSelect(); // revert to the last known-good value
+      const el = $("#pref-error");
+      el.textContent = "Could not save your time zone. Please try again.";
+      el.hidden = false;
+    }
+  }
+}
+
+// First visit with no timezone saved yet: detect from the browser and persist it,
+// so summary/nudge emails use the right local times without the user setting it.
+async function maybeAutodetectTimezone() {
+  if (!state.user || state.user.timezone) return;
+  const tz = detectedTimezone();
+  if (!tz) return;
+  try {
+    const res = await api.updateTimezone(tz);
+    if (res && res.user) state.user = res.user;
+    log.info(`timezone auto-detected and saved: ${tz}`);
+  } catch (err) {
+    log.warn(`timezone auto-detect failed (will retry next visit): ${err.message}`);
+  }
 }
 
 // Change-password now lives in a dialog (opened from the Settings button) rather
@@ -1971,7 +2232,98 @@ async function importFromFile(file) {
   }
 }
 
-// Email-summary opt-ins default to on when the server hasn't recorded a choice.
+// ---------- manage nudge (from a nudge email's "Stop nudging" link) ----------
+// Token-authorized and login-free: the screen resolves the item from the signed
+// token, then offers to stop nudging it or delete it outright.
+let nudgeManageToken = null;
+
+function resetNudgeManageView() {
+  $("#nudge-loading").hidden = false;
+  $("#nudge-prompt").hidden = true;
+  $("#nudge-done").hidden = true;
+  $("#nudge-error").hidden = true;
+}
+
+function showNudgeDone(title, text) {
+  $("#nudge-loading").hidden = true;
+  $("#nudge-prompt").hidden = true;
+  $("#nudge-error").hidden = true;
+  $("#nudge-done-title").textContent = title;
+  $("#nudge-done-text").textContent = text;
+  $("#nudge-done").hidden = false;
+}
+
+function showNudgeError(message) {
+  $("#nudge-loading").hidden = true;
+  $("#nudge-prompt").hidden = true;
+  $("#nudge-done").hidden = true;
+  const el = $("#nudge-error");
+  el.textContent = message;
+  el.hidden = false;
+}
+
+async function openNudgeManage(token) {
+  nudgeManageToken = token || "";
+  resetNudgeManageView();
+  showView("nudge");
+  if (!nudgeManageToken) return showNudgeError("This link is invalid or has expired.");
+  try {
+    const res = await api.getNudgeInfo(nudgeManageToken);
+    if (res.gone) {
+      return showNudgeDone("All set", "That item has already been deleted, so it won't nudge you again.");
+    }
+    $("#nudge-item-name").textContent = `“${res.title}”`;
+    $("#nudge-loading").hidden = true;
+    $("#nudge-prompt").hidden = false;
+  } catch (err) {
+    log.warn(`nudge manage: load failed: ${err.message}`);
+    showNudgeError(err.message || "This link is invalid or has expired.");
+  }
+}
+
+// Keep an in-app (signed-in) session consistent after a change made here.
+async function refreshIfSignedIn() {
+  if (!state.user) return;
+  try {
+    await refreshData();
+  } catch {
+    /* ignore: the manage screen doesn't depend on fresh in-app data */
+  }
+}
+
+async function nudgeManageStop() {
+  if (!nudgeManageToken) return;
+  showLoading();
+  try {
+    const res = await api.stopNudge(nudgeManageToken);
+    await refreshIfSignedIn();
+    hideLoading();
+    const name = res && res.title ? `“${res.title}”` : "this item";
+    showNudgeDone("Nudging stopped", `Okay — no more extra nudges for ${name}.`);
+  } catch (err) {
+    hideLoading();
+    showNudgeError(err.message || "Could not update that item.");
+  }
+}
+
+async function nudgeManageDelete() {
+  if (!nudgeManageToken) return;
+  const ok = await showConfirm("Delete this item? This can't be undone from here.");
+  if (!ok) return;
+  showLoading();
+  try {
+    const res = await api.deleteNudgeItem(nudgeManageToken);
+    await refreshIfSignedIn();
+    hideLoading();
+    const name = res && res.title ? `“${res.title}”` : "the item";
+    showNudgeDone("Item deleted", `Deleted ${name}. It won't nudge you again.`);
+  } catch (err) {
+    hideLoading();
+    showNudgeError(err.message || "Could not delete that item.");
+  }
+}
+
+// Email opt-ins default to on when the server hasn't recorded a choice.
 function syncPrefCheckboxes() {
   const prefs = (state.user && state.user.prefs) || {};
   $("#pref-daily").checked = prefs.dailyEmail !== false;
@@ -1980,32 +2332,145 @@ function syncPrefCheckboxes() {
   const daySelect = $("#pref-weekly-day");
   daySelect.value = prefs.weeklyDay || "Sun";
   daySelect.disabled = !weeklyOn; // greyed out when weekly is off
+  $("#pref-nudge").checked = prefs.nudgeEmail !== false;
 }
 
 let prefStatusTimer = null;
+// Briefly shows the "Saved." confirmation on the email-settings screen.
+function flashPrefSaved() {
+  const status = $("#pref-status");
+  status.hidden = false;
+  clearTimeout(prefStatusTimer);
+  prefStatusTimer = setTimeout(() => {
+    status.hidden = true;
+  }, 2000);
+}
+
 async function savePreferences() {
   const dailyEmail = $("#pref-daily").checked;
   const weeklyEmail = $("#pref-weekly").checked;
   const weeklyDay = $("#pref-weekly-day").value;
+  const nudgeEmail = $("#pref-nudge").checked;
   $("#pref-weekly-day").disabled = !weeklyEmail; // immediate enable/disable feedback
   $("#pref-error").hidden = true;
-  log.info(`account: saving email prefs (daily=${dailyEmail}, weekly=${weeklyEmail}, weeklyDay=${weeklyDay})`);
+  log.info(`email settings: saving prefs (daily=${dailyEmail}, weekly=${weeklyEmail}, weeklyDay=${weeklyDay}, nudge=${nudgeEmail})`);
   try {
-    const res = await api.updatePreferences({ dailyEmail, weeklyEmail, weeklyDay });
+    const res = await api.updatePreferences({ dailyEmail, weeklyEmail, weeklyDay, nudgeEmail });
     if (res && res.user) state.user = res.user;
-    const status = $("#pref-status");
-    status.hidden = false;
-    clearTimeout(prefStatusTimer);
-    prefStatusTimer = setTimeout(() => {
-      status.hidden = true;
-    }, 2000);
+    flashPrefSaved();
   } catch (err) {
     if (err.message !== "unauthorized") {
-      log.warn(`account: saving prefs failed: ${err.message}`);
+      log.warn(`email settings: saving prefs failed: ${err.message}`);
       syncPrefCheckboxes(); // revert to the last known-good state
       const el = $("#pref-error");
       el.textContent = "Could not save that change. Please try again.";
       el.hidden = false;
+    }
+  }
+}
+
+// ---------- category filter defaults (Settings) ----------
+// A dialog to choose what the Actions/Projects lists show when first opened:
+// "all" (everything), "include" (only the ticked categories) or "exclude"
+// (everything but the ticked categories). The choice persists to the user's
+// prefs and is applied on each fresh entry to a list (see defaultFilterFor /
+// openList). "" is the "no category" bucket, mirroring the funnel menu.
+let filterDefMode = "all";
+let filterDefSelected = new Set();
+
+const FILTER_DEF_EXPLAIN = {
+  all: "Open the lists showing every item. This is the default.",
+  include: "Open the lists showing only items in the categories you tick below.",
+  exclude: "Open the lists showing every item except those in the categories you tick below.",
+};
+
+// Every defined category plus the "no category" bucket ("") — the keys the
+// include/exclude tickboxes can choose from.
+function filterDefKeys() {
+  return [...allCategories(), ""];
+}
+
+function buildFilterDefCats() {
+  const list = $("#filterdef-cat-list");
+  list.innerHTML = "";
+  const addOpt = (label, value, color) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "filter-opt";
+    btn.dataset.cat = value;
+    btn.setAttribute("role", "menuitemcheckbox");
+    btn.setAttribute("aria-checked", filterDefSelected.has(value) ? "true" : "false");
+    const check = document.createElement("span");
+    check.className = "filter-check";
+    btn.appendChild(check);
+    if (color) {
+      const dot = document.createElement("span");
+      dot.className = "filter-dot";
+      dot.style.background = color;
+      btn.appendChild(dot);
+    }
+    const txt = document.createElement("span");
+    txt.className = "filter-opt-label";
+    txt.textContent = label;
+    btn.appendChild(txt);
+    list.appendChild(btn);
+  };
+  for (const cat of allCategories()) addOpt(cat, cat, categoryColor(cat));
+  addOpt("No category", "", null);
+}
+
+function syncFilterDefChecks() {
+  for (const opt of $("#filterdef-cat-list").querySelectorAll(".filter-opt")) {
+    opt.setAttribute("aria-checked", filterDefSelected.has(opt.dataset.cat) ? "true" : "false");
+  }
+}
+
+function setFilterDefMode(mode) {
+  filterDefMode = mode;
+  for (const seg of document.querySelectorAll("#filterdef-mode .segment")) {
+    seg.classList.toggle("is-active", seg.dataset.fmode === mode);
+  }
+  $("#filterdef-explain").textContent = FILTER_DEF_EXPLAIN[mode] || "";
+  $("#filterdef-cats").hidden = mode === "all";
+  $("#filterdef-error").hidden = true;
+}
+
+function openFilterDefaults() {
+  const fd = getFilterDefaults();
+  filterDefSelected = new Set(fd.categories);
+  buildFilterDefCats();
+  setFilterDefMode(fd.mode);
+  $("#filterdef-error").hidden = true;
+  $("#filterdef-overlay").hidden = false;
+}
+
+function closeFilterDefaults() {
+  $("#filterdef-overlay").hidden = true;
+}
+
+async function confirmFilterDefaults() {
+  const errEl = $("#filterdef-error");
+  const mode = filterDefMode;
+  const categories = mode === "all" ? [] : [...filterDefSelected];
+  if (mode !== "all" && categories.length === 0) {
+    errEl.textContent = "Tick at least one category, or choose All.";
+    errEl.hidden = false;
+    return;
+  }
+  log.info(`filter defaults: saving mode=${mode} (${categories.length} categories)`);
+  showLoading();
+  try {
+    const res = await api.updateFilterDefaults({ mode, categories });
+    if (res && res.user) state.user = res.user;
+    hideLoading();
+    closeFilterDefaults();
+    showToast("Filter defaults saved.");
+  } catch (err) {
+    hideLoading();
+    if (err.message !== "unauthorized") {
+      log.error("filter defaults save failed", err);
+      errEl.textContent = err.message || "Could not save your filter defaults.";
+      errEl.hidden = false;
     }
   }
 }
@@ -2076,6 +2541,7 @@ async function handleLoginSubmit(event) {
     state.user = user;
     $("#login-password").value = "";
     await refreshData();
+    await maybeAutodetectTimezone();
     hideLoading();
     // Resume a screen they were headed to before sign-in (e.g. /account), else home.
     const dest = pendingRoute || { view: "home" };
@@ -2119,6 +2585,7 @@ async function handleSignupSubmit(event) {
       log.info("signup: auto-verified; signing in");
       state.user = res.user;
       await refreshData();
+      await maybeAutodetectTimezone();
       navigate({ view: "home" }, { replace: true });
     } else {
       log.info("signup: confirmation email sent");
@@ -2296,6 +2763,7 @@ function wireEvents() {
     if (e.key === "Escape") {
       closeItemMenu();
       if (!$("#catedit-overlay").hidden) closeCatEditDialog();
+      if (!$("#filterdef-overlay").hidden) closeFilterDefaults();
     }
   });
   window.addEventListener("scroll", closeItemMenu, true);
@@ -2310,7 +2778,7 @@ function wireEvents() {
     handleDelete(state.detailKind, state.detailId, { view: "list", kind: state.detailKind });
   });
 
-  for (const seg of document.querySelectorAll(".segment")) {
+  for (const seg of document.querySelectorAll(".segment[data-type]")) {
     seg.addEventListener("click", () => {
       setCreateKind(seg.dataset.type);
       // Keep the URL in sync when switching type on the New form (no new entry).
@@ -2374,6 +2842,22 @@ function wireEvents() {
 
   $("#create-back").addEventListener("click", () => goBack(state.createOrigin));
   $("#create-form").addEventListener("submit", handleCreateSubmit);
+
+  // Extra email nudging: the tickbox reveals the per-day count; the count drives
+  // the explanatory hint (and is clamped to 1-3 when committed).
+  $("#create-nudge").addEventListener("change", (e) => {
+    $("#create-nudge-detail").hidden = !e.target.checked;
+    $("#create-nudge-hint").innerHTML = nudgeHint(clampNudgeCount($("#create-nudge-count").value));
+  });
+  $("#create-nudge-count").addEventListener("input", () => {
+    $("#create-nudge-hint").innerHTML = nudgeHint(clampNudgeCount($("#create-nudge-count").value));
+  });
+  $("#create-nudge-count").addEventListener("change", () => {
+    const n = clampNudgeCount($("#create-nudge-count").value);
+    $("#create-nudge-count").value = String(n);
+    $("#create-nudge-hint").innerHTML = nudgeHint(n);
+  });
+  $("#create-nudge-test").addEventListener("click", sendTestNudgeNow);
   // With the keyboard open, the create view is fixed and self-contained, so the
   // page itself must stay at scroll 0. iOS nonetheless sometimes scrolls the
   // document to reveal a focused field — and drags the fixed view (header and
@@ -2407,6 +2891,7 @@ function wireEvents() {
   $("#login-resend-btn").addEventListener("click", handleResend);
   // The About header's Back (signed-in mobile) returns to the app home.
   $("#about-back-top").addEventListener("click", () => goBack({ view: "home" }));
+  $("#features-back").addEventListener("click", () => goBack({ view: "about" }));
   $("#sidebar-about").addEventListener("click", () => navigate({ view: "about" }));
   $("#home-info").addEventListener("click", () => navigate({ view: "about" }));
 
@@ -2414,10 +2899,42 @@ function wireEvents() {
   $("#home-account").addEventListener("click", () => navigate({ view: "account" }));
   $("#account-back").addEventListener("click", () => goBack({ view: "home" }));
   $("#pref-theme").addEventListener("change", (e) => setThemePref(e.target.value));
+  $("#account-logout").addEventListener("click", handleLogout);
+
+  // Email notification settings screen (reached from Settings).
+  $("#account-email-settings").addEventListener("click", () => navigate({ view: "email" }));
+  $("#email-back").addEventListener("click", () => goBack({ view: "account" }));
+  $("#pref-timezone").addEventListener("change", (e) => saveTimezone(e.target.value));
   $("#pref-daily").addEventListener("change", savePreferences);
   $("#pref-weekly").addEventListener("change", savePreferences);
   $("#pref-weekly-day").addEventListener("change", savePreferences);
-  $("#account-logout").addEventListener("click", handleLogout);
+  $("#pref-nudge").addEventListener("change", savePreferences);
+
+  // Category filter defaults dialog (opened from the Settings button).
+  $("#account-filter-defaults").addEventListener("click", openFilterDefaults);
+  $("#filterdef-cancel").addEventListener("click", closeFilterDefaults);
+  $("#filterdef-save").addEventListener("click", confirmFilterDefaults);
+  $("#filterdef-overlay").addEventListener("click", (e) => {
+    if (e.target.id === "filterdef-overlay") closeFilterDefaults();
+  });
+  $("#filterdef-mode").addEventListener("click", (e) => {
+    const seg = e.target.closest(".segment");
+    if (seg) setFilterDefMode(seg.dataset.fmode);
+  });
+  $("#filterdef-cats").addEventListener("click", (e) => {
+    const mini = e.target.closest(".filter-mini");
+    if (mini) {
+      filterDefSelected = mini.dataset.act === "none" ? new Set() : new Set(filterDefKeys());
+      syncFilterDefChecks();
+      return;
+    }
+    const opt = e.target.closest(".filter-opt");
+    if (!opt) return;
+    const v = opt.dataset.cat;
+    if (filterDefSelected.has(v)) filterDefSelected.delete(v);
+    else filterDefSelected.add(v);
+    opt.setAttribute("aria-checked", filterDefSelected.has(v) ? "true" : "false");
+  });
 
   // Change-password dialog (opened from the Settings button).
   $("#account-change-password").addEventListener("click", openChangePassword);
@@ -2473,6 +2990,10 @@ function wireEvents() {
     const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
     if (file) importFromFile(file);
   });
+
+  // Manage-nudge screen (reached from a nudge email link).
+  $("#nudge-stop").addEventListener("click", nudgeManageStop);
+  $("#nudge-delete").addEventListener("click", nudgeManageDelete);
 
   // Review screen.
   $("#sidebar-review").addEventListener("click", startReview);
@@ -2631,6 +3152,7 @@ async function boot() {
     if (user) {
       state.user = user;
       await refreshData();
+      await maybeAutodetectTimezone();
       log.info(`session valid for <${user.email}>`);
     }
   } catch (err) {

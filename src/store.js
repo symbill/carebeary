@@ -27,6 +27,13 @@ const isValidGtdDoc = (doc) => doc && typeof doc === 'object' && !Array.isArray(
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 const isHexColor = (v) => typeof v === 'string' && HEX_RE.test(v);
 
+// Per-item "extra email nudging": 0 = off, otherwise 1-3 reminder emails per day
+// (the scheduler maps the level to noon / +9am / +4pm; see email/scheduler.js).
+const clampNudges = (v) => {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 1 && n <= 3 ? n : 0;
+};
+
 // Theme-friendly preset colors, used to assign a fresh, distinct color to a
 // category that has none yet (kept in sync with the client's palette).
 const CATEGORY_PALETTE = [
@@ -125,6 +132,8 @@ function normalize(parsed) {
       // "Someday / maybe" parks a project out of the active list; reviewed is the
       // timestamp of the last GTD review pass (set from the Review screen).
       someday: !!it.someday,
+      // Extra email nudging level for this item (0 = off, 1-3 reminders/day).
+      nudges: clampNudges(it.nudges),
       reviewed: it.reviewed || null,
       created: it.created || nowISO(),
       modified: it.modified || it.created || nowISO(),
@@ -235,6 +244,15 @@ function listFor(entry, kind) {
   throw new Error(`invalid kind: ${kind}`);
 }
 
+/** Returns a copy of one active (non-deleted) item, or null if not found. */
+export function getItem(userId, kind, id) {
+  const entry = ensureUser(userId);
+  const list = kind === 'projects' ? entry.data.projects : kind === 'actions' ? entry.data.actions : null;
+  if (!list) return null;
+  const item = list.find((it) => it.id === id && isActive(it));
+  return item ? { ...item } : null;
+}
+
 /** Returns active (non-deleted) projects and actions for a user. */
 export function getActive(userId) {
   const entry = ensureUser(userId);
@@ -246,7 +264,7 @@ export function getActive(userId) {
   };
 }
 
-export function addItem(userId, kind, { title, category, description, someday, categoryColor }) {
+export function addItem(userId, kind, { title, category, description, someday, categoryColor, nudges }) {
   return mutate(userId, async (entry) => {
     const list = listFor(entry, kind);
     const ts = nowISO();
@@ -256,6 +274,7 @@ export function addItem(userId, kind, { title, category, description, someday, c
       description: description || null,
       category: category || null,
       someday: !!someday,
+      nudges: clampNudges(nudges),
       reviewed: null,
       created: ts,
       modified: ts,
@@ -290,6 +309,9 @@ export function updateItem(userId, kind, id, patch) {
     if (Object.prototype.hasOwnProperty.call(patch, 'category')) item.category = patch.category || null;
     if (Object.prototype.hasOwnProperty.call(patch, 'description')) item.description = patch.description || null;
     if (Object.prototype.hasOwnProperty.call(patch, 'someday')) item.someday = !!patch.someday;
+    // Only touch the nudge level when the patch carries it, so partial updates
+    // (e.g. a quick rename from the Review pane) leave the existing level alone.
+    if (Object.prototype.hasOwnProperty.call(patch, 'nudges')) item.nudges = clampNudges(patch.nudges);
     // Ensure the (possibly new) category exists; a chosen color applies to that
     // category name, shared across every item that uses it.
     if (item.category) ensureCategory(entry, item.category, patch.categoryColor);
@@ -468,6 +490,7 @@ export function importItems(userId, items) {
         description: it.description || null,
         category: it.category || null,
         someday: kind === 'projects' ? !!it.someday : false,
+        nudges: clampNudges(it.nudges),
         reviewed: null,
         created: ts,
         modified: ts,

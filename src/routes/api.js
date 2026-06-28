@@ -1,7 +1,8 @@
 import express from 'express';
-import { sendSummaryToUser, sendVerificationEmail, sendPasswordResetEmail } from '../email/mailer.js';
+import { sendSummaryToUser, sendVerificationEmail, sendPasswordResetEmail, sendNudgeToUser } from '../email/mailer.js';
 import { setSessionCookie, clearSessionCookie } from '../cookies.js';
 import { rateLimit } from '../ratelimit.js';
+import { verifyNudgeToken } from '../nudgetoken.js';
 import { logger } from '../logger.js';
 
 const MIN = 60 * 1000;
@@ -38,6 +39,34 @@ function parseCategoryName(value) {
 
 const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
 
+const FILTER_MODES = ['all', 'include', 'exclude'];
+
+// Validates a category filter-default payload: { mode, categories }. For
+// include/exclude, `categories` is the list of category names the rule applies
+// to ('' is the "no category" bucket); at least one must be chosen. Returns
+// { value } normalized for storage, or { error }.
+function parseFilterDefaults(body) {
+  const mode = FILTER_MODES.includes(body?.mode) ? body.mode : null;
+  if (!mode) return { error: 'mode must be "all", "include", or "exclude"' };
+  if (mode === 'all') return { value: { mode: 'all', categories: [] } };
+
+  if (body.categories !== undefined && !Array.isArray(body.categories)) {
+    return { error: 'categories must be an array' };
+  }
+  const categories = [];
+  const seen = new Set();
+  for (const c of Array.isArray(body.categories) ? body.categories : []) {
+    if (typeof c !== 'string') return { error: 'each category must be a string' };
+    const name = c.trim(); // '' stays '' -> the no-category bucket
+    if (name.length > CATEGORY_MAX) return { error: `category must be <= ${CATEGORY_MAX} characters` };
+    if (seen.has(name)) continue;
+    seen.add(name);
+    categories.push(name);
+  }
+  if (categories.length === 0) return { error: 'select at least one category to include or exclude' };
+  return { value: { mode, categories } };
+}
+
 function parseDescription(body) {
   if (body?.description == null || String(body.description).trim() === '') return { value: null };
   const description = String(body.description).trim();
@@ -56,6 +85,13 @@ function parseItemBody(body) {
   const value = { title, category: cat.value, description: desc.value };
   // "Someday / maybe" flag is optional; only applied when the client sends it.
   if (body && Object.prototype.hasOwnProperty.call(body, 'someday')) value.someday = !!body.someday;
+  // Extra email-nudging level (0 = off, 1-3 reminders/day). Only applied when sent,
+  // so partial updates that omit it leave the existing level untouched.
+  if (body && Object.prototype.hasOwnProperty.call(body, 'nudges')) {
+    const n = Number(body.nudges);
+    if (!Number.isInteger(n) || n < 0 || n > 3) return { error: 'nudges must be an integer from 0 to 3' };
+    value.nudges = n;
+  }
   // Optional color for this item's category (shared by name); ignored if malformed.
   if (body && typeof body.categoryColor === 'string' && /^#[0-9a-f]{6}$/i.test(body.categoryColor)) {
     value.categoryColor = body.categoryColor;
@@ -249,6 +285,50 @@ export function createApiRouter({ config, store, users, sessions, auth }) {
     })
   );
 
+  // ----- Nudge management (token-authorized; no login required) -----
+  // Linked from nudge emails so the recipient can stop nudging (or delete) the
+  // item straight from their inbox. The signed token carries { userId, kind, id }.
+  router.get(
+    '/nudge/:token',
+    asyncH(async (req, res) => {
+      const claim = verifyNudgeToken(req.params.token);
+      if (!claim || !users.findById(claim.userId)) {
+        return res.status(404).json({ error: 'this link is invalid or has expired' });
+      }
+      const item = store.getItem(claim.userId, claim.kind, claim.id);
+      if (!item) return res.json({ ok: true, gone: true });
+      res.json({ ok: true, title: item.title, kind: claim.kind, nudges: item.nudges || 0 });
+    })
+  );
+
+  router.post(
+    '/nudge/:token/stop',
+    asyncH(async (req, res) => {
+      const claim = verifyNudgeToken(req.params.token);
+      if (!claim || !users.findById(claim.userId)) {
+        return res.status(404).json({ error: 'this link is invalid or has expired' });
+      }
+      const item = await store.updateItem(claim.userId, claim.kind, claim.id, { nudges: 0 });
+      if (!item) return res.json({ ok: true, gone: true });
+      logger.info(`[api] nudge link: stopped nudging ${claim.kind} ${claim.id} for user ${claim.userId}`);
+      res.json({ ok: true, title: item.title });
+    })
+  );
+
+  router.post(
+    '/nudge/:token/delete',
+    asyncH(async (req, res) => {
+      const claim = verifyNudgeToken(req.params.token);
+      if (!claim || !users.findById(claim.userId)) {
+        return res.status(404).json({ error: 'this link is invalid or has expired' });
+      }
+      const item = store.getItem(claim.userId, claim.kind, claim.id);
+      const ok = await store.softDelete(claim.userId, claim.kind, claim.id);
+      logger.info(`[api] nudge link: deleted ${claim.kind} ${claim.id} for user ${claim.userId} (existed=${ok})`);
+      res.json({ ok: true, title: item ? item.title : null, deleted: ok });
+    })
+  );
+
   // ----- Everything below requires a valid session -----
   router.use(auth);
 
@@ -284,10 +364,36 @@ export function createApiRouter({ config, store, users, sessions, auth }) {
       if (typeof req.body?.dailyEmail === 'boolean') patch.dailyEmail = req.body.dailyEmail;
       if (typeof req.body?.weeklyEmail === 'boolean') patch.weeklyEmail = req.body.weeklyEmail;
       if (typeof req.body?.weeklyDay === 'string') patch.weeklyDay = req.body.weeklyDay;
+      if (typeof req.body?.nudgeEmail === 'boolean') patch.nudgeEmail = req.body.nudgeEmail;
       if (Object.keys(patch).length === 0) {
-        return res.status(400).json({ error: 'dailyEmail, weeklyEmail, or weeklyDay is required' });
+        return res.status(400).json({ error: 'dailyEmail, weeklyEmail, weeklyDay, or nudgeEmail is required' });
       }
       const user = await users.setEmailPrefs(req.userId, patch);
+      if (!user) return res.status(404).json({ error: 'not found' });
+      res.json({ ok: true, user: users.publicUser(user) });
+    })
+  );
+
+  // The user's timezone (an IANA name), used to time summary + nudge emails. The
+  // client auto-detects and sends this on first visit, and via the picker.
+  router.put(
+    '/auth/timezone',
+    asyncH(async (req, res) => {
+      const tz = users.normalizeTimezone(req.body?.timezone);
+      if (!tz) return res.status(400).json({ error: 'a valid IANA timezone is required (e.g. America/New_York)' });
+      const user = await users.setTimezone(req.userId, tz);
+      if (!user) return res.status(404).json({ error: 'not found' });
+      res.json({ ok: true, user: users.publicUser(user) });
+    })
+  );
+
+  // The default category filter applied when opening the Actions/Projects lists.
+  router.put(
+    '/auth/filter-defaults',
+    asyncH(async (req, res) => {
+      const parsed = parseFilterDefaults(req.body || {});
+      if (parsed.error) return res.status(400).json({ error: parsed.error });
+      const user = await users.setFilterDefaults(req.userId, parsed.value);
       if (!user) return res.status(404).json({ error: 'not found' });
       res.json({ ok: true, user: users.publicUser(user) });
     })
@@ -488,6 +594,33 @@ export function createApiRouter({ config, store, users, sessions, auth }) {
       logger.info(`[api] manual email test requested by ${req.user.email} (type=${type})`);
       await sendSummaryToUser({ config, store, user: req.user, type });
       res.json({ ok: true, type, to: req.user.email });
+    })
+  );
+
+  // Sends one nudge email to the current user right now, for the item content in
+  // the create/edit form (so the user can preview/test it without waiting for a
+  // scheduled hour). When an existing item id is supplied (edit), the email's
+  // manage link is live; otherwise it is inert.
+  router.post(
+    '/email/test-nudge',
+    asyncH(async (req, res) => {
+      const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+      if (!title) return res.status(400).json({ error: 'enter a name first' });
+      if (title.length > TITLE_MAX) return res.status(400).json({ error: `title must be <= ${TITLE_MAX} characters` });
+      const kind = req.body?.kind === 'projects' ? 'projects' : 'actions';
+      const category = req.body?.category != null && String(req.body.category).trim() !== '' ? String(req.body.category).trim() : null;
+      const description = req.body?.description != null && String(req.body.description).trim() !== '' ? String(req.body.description).trim() : null;
+      const id = typeof req.body?.id === 'string' && req.body.id ? req.body.id : 'preview';
+      const item = { id, title, category, description, nudges: 1 };
+      const { categories } = store.getActive(req.userId);
+      try {
+        await sendNudgeToUser({ config, user: req.user, item, kind, categories });
+      } catch (err) {
+        logger.error(`[api] test nudge failed for ${req.user.email}:`, err);
+        return res.status(400).json({ error: 'Could not send the test nudge. Check that email is configured.' });
+      }
+      logger.info(`[api] test nudge sent to ${req.user.email}`);
+      res.json({ ok: true, to: req.user.email });
     })
   );
 

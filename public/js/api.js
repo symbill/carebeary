@@ -79,12 +79,27 @@ export const api = {
   forgot: (email) => request("POST", "/auth/forgot", { email }),
   changePassword: (currentPassword, newPassword) =>
     request("POST", "/auth/change-password", { currentPassword, newPassword }),
-  updatePreferences: ({ dailyEmail, weeklyEmail, weeklyDay }) =>
+  updatePreferences: ({ dailyEmail, weeklyEmail, weeklyDay, nudgeEmail }) =>
     request("PUT", "/auth/preferences", {
       ...(typeof dailyEmail === "boolean" ? { dailyEmail } : {}),
       ...(typeof weeklyEmail === "boolean" ? { weeklyEmail } : {}),
       ...(weeklyDay ? { weeklyDay } : {}),
+      ...(typeof nudgeEmail === "boolean" ? { nudgeEmail } : {}),
     }),
+  // The user's IANA timezone (e.g. "America/New_York"), used to time emails.
+  updateTimezone: (timezone) => request("PUT", "/auth/timezone", { timezone }),
+  // Sends one nudge email to the current user right now (preview/test from the form).
+  sendTestNudge: ({ title, category, description, kind, id }) =>
+    request("POST", "/email/test-nudge", {
+      title,
+      kind,
+      ...(category ? { category } : {}),
+      ...(description ? { description } : {}),
+      ...(id ? { id } : {}),
+    }),
+  // The default category filter for the lists: { mode: "all"|"include"|"exclude", categories: [...] }.
+  updateFilterDefaults: ({ mode, categories }) =>
+    request("PUT", "/auth/filter-defaults", { mode, categories: categories || [] }),
   logout: () => request("POST", "/auth/logout"),
   // Validates the stored session token; returns the user or null.
   async me() {
@@ -101,15 +116,16 @@ export const api = {
 
   // ----- data -----
   getGtd: () => request("GET", "/gtd"),
-  addItem: (kind, { title, category, description, someday, categoryColor }) =>
+  addItem: (kind, { title, category, description, someday, categoryColor, nudges }) =>
     request("POST", "/" + kind, {
       title,
       category,
       description,
       someday,
       ...(categoryColor ? { categoryColor } : {}),
+      ...(nudges !== undefined ? { nudges } : {}),
     }),
-  updateItem: (kind, id, { title, category, description, toKind, someday, categoryColor }) =>
+  updateItem: (kind, id, { title, category, description, toKind, someday, categoryColor, nudges }) =>
     request("PUT", "/" + kind + "/" + encodeURIComponent(id), {
       title,
       category,
@@ -117,6 +133,7 @@ export const api = {
       ...(someday !== undefined ? { someday } : {}),
       ...(toKind ? { toKind } : {}),
       ...(categoryColor ? { categoryColor } : {}),
+      ...(nudges !== undefined ? { nudges } : {}),
     }),
   deleteItem: (kind, id) => request("DELETE", "/" + kind + "/" + encodeURIComponent(id)),
   reorder: (kind, ids) => request("PUT", "/" + kind + "/order", { ids }),
@@ -127,6 +144,10 @@ export const api = {
   deleteCategory: (name) => request("DELETE", "/categories", { name }),
   // Bulk-import a batch of items (appended to existing data).
   importItems: (items) => request("POST", "/import", { items }),
+  // ----- nudge management (token-authorized links from nudge emails; no login) -----
+  getNudgeInfo: (token) => request("GET", "/nudge/" + encodeURIComponent(token)),
+  stopNudge: (token) => request("POST", "/nudge/" + encodeURIComponent(token) + "/stop"),
+  deleteNudgeItem: (token) => request("POST", "/nudge/" + encodeURIComponent(token) + "/delete"),
   // Mark an item reviewed (or clear it) during a Review pass.
   markReviewed: (kind, id, reviewed = true) =>
     request("POST", "/" + kind + "/" + encodeURIComponent(id) + "/review", { reviewed }),

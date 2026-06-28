@@ -10,6 +10,7 @@ import * as sessions from './sessions.js';
 import { verificationResultPage, passwordResetPage } from './pages.js';
 import { makeAuth } from './auth.js';
 import { createApiRouter } from './routes/api.js';
+import { initNudgeTokens } from './nudgetoken.js';
 import { startScheduler } from './email/scheduler.js';
 import { securityHeaders } from './security.js';
 import { logger, initLogger } from './logger.js';
@@ -41,6 +42,7 @@ async function main() {
   await users.init(config);
   await sessions.init(config);
   await store.init(config);
+  initNudgeTokens(config);
   const tlsOptions = await getTlsOptions(config);
 
   const app = express();

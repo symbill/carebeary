@@ -112,7 +112,43 @@ export function emailPrefs(user) {
     dailyEmail: p.dailyEmail !== false,
     weeklyEmail: p.weeklyEmail !== false,
     weeklyDay: WEEKDAYS.includes(p.weeklyDay) ? p.weeklyDay : 'Sun',
+    // Master switch for the per-item "extra email nudging" reminders (default on).
+    nudgeEmail: p.nudgeEmail !== false,
   };
+}
+
+/** Whether to send a user their per-item nudge reminders (master toggle, default on). */
+export function nudgeEmailEnabled(user) {
+  return emailPrefs(user).nudgeEmail;
+}
+
+/** Returns a valid IANA timezone string, or null if `tz` is not recognized. */
+export function normalizeTimezone(tz) {
+  if (typeof tz !== 'string' || !tz.trim()) return null;
+  const name = tz.trim();
+  try {
+    // Throws RangeError for an unknown zone; otherwise the zone is usable.
+    new Intl.DateTimeFormat('en-US', { timeZone: name });
+    return name;
+  } catch {
+    return null;
+  }
+}
+
+const FILTER_MODES = ['all', 'include', 'exclude'];
+
+/**
+ * A user's default category filter applied when opening the Actions/Projects
+ * lists. Defaults to 'all' (show everything). For 'include'/'exclude' the
+ * `categories` array names the categories the rule applies to ('' is the
+ * "no category" bucket).
+ */
+export function filterDefaults(user) {
+  const fd = user && user.prefs ? user.prefs.filterDefaults : null;
+  const mode = fd && FILTER_MODES.includes(fd.mode) ? fd.mode : 'all';
+  if (mode === 'all') return { mode: 'all', categories: [] };
+  const categories = fd && Array.isArray(fd.categories) ? fd.categories.filter((c) => typeof c === 'string') : [];
+  return { mode, categories };
 }
 
 /**
@@ -137,7 +173,7 @@ export function publicUser(user) {
     email: user.email,
     verified: !!user.verified,
     timezone: user.timezone || null,
-    prefs: emailPrefs(user),
+    prefs: { ...emailPrefs(user), filterDefaults: filterDefaults(user) },
   };
 }
 
@@ -259,7 +295,7 @@ export function resetPasswordByToken(token, newPassword) {
  * Updates a user's email-summary preferences. Only boolean fields present in the
  * patch are applied. Returns the user, or null if not found.
  */
-export function setEmailPrefs(id, { dailyEmail, weeklyEmail, weeklyDay } = {}) {
+export function setEmailPrefs(id, { dailyEmail, weeklyEmail, weeklyDay, nudgeEmail } = {}) {
   return mutate(async () => {
     const user = findById(id);
     if (!user) return null;
@@ -267,10 +303,42 @@ export function setEmailPrefs(id, { dailyEmail, weeklyEmail, weeklyDay } = {}) {
     if (typeof dailyEmail === 'boolean') user.prefs.dailyEmail = dailyEmail;
     if (typeof weeklyEmail === 'boolean') user.prefs.weeklyEmail = weeklyEmail;
     if (typeof weeklyDay === 'string' && WEEKDAYS.includes(weeklyDay)) user.prefs.weeklyDay = weeklyDay;
+    if (typeof nudgeEmail === 'boolean') user.prefs.nudgeEmail = nudgeEmail;
     user.modified = nowISO();
     const p = emailPrefs(user);
     logger.info(
-      `[users] updated email prefs for ${user.id} <${user.email}> (daily=${p.dailyEmail}, weekly=${p.weeklyEmail}, weeklyDay=${p.weeklyDay})`
+      `[users] updated email prefs for ${user.id} <${user.email}> (daily=${p.dailyEmail}, weekly=${p.weeklyEmail}, weeklyDay=${p.weeklyDay}, nudge=${p.nudgeEmail})`
+    );
+    return user;
+  });
+}
+
+/** Sets a user's timezone (an IANA name, already validated). Returns the user or null. */
+export function setTimezone(id, timezone) {
+  return mutate(async () => {
+    const user = findById(id);
+    if (!user) return null;
+    user.timezone = timezone;
+    user.modified = nowISO();
+    logger.info(`[users] set timezone for ${user.id} <${user.email}> -> ${timezone}`);
+    return user;
+  });
+}
+
+/**
+ * Stores a user's default category filter ({ mode, categories }). The caller is
+ * responsible for validating/normalizing the value. Returns the user, or null
+ * if not found.
+ */
+export function setFilterDefaults(id, defaults) {
+  return mutate(async () => {
+    const user = findById(id);
+    if (!user) return null;
+    if (!user.prefs || typeof user.prefs !== 'object') user.prefs = {};
+    user.prefs.filterDefaults = defaults;
+    user.modified = nowISO();
+    logger.info(
+      `[users] updated filter defaults for ${user.id} <${user.email}> (mode=${defaults.mode}, ${defaults.categories.length} categories)`
     );
     return user;
   });

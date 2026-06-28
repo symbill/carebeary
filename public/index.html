@@ -167,6 +167,38 @@
           <path d="M19.4 13a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
         </g>
       </symbol>
+      <symbol id="icon-import" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3v10" />
+          <path d="M8 9l4 4 4-4" />
+          <path d="M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" />
+        </g>
+      </symbol>
+      <symbol id="icon-phone" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="7" y="3" width="10" height="18" rx="2.5" />
+          <path d="M10.5 18h3" />
+        </g>
+      </symbol>
+      <symbol id="icon-lock" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="5" y="10.5" width="14" height="9.5" rx="2" />
+          <path d="M8 10.5V7a4 4 0 0 1 8 0v3.5" />
+          <circle cx="12" cy="15" r="1.3" fill="currentColor" stroke="none" />
+        </g>
+      </symbol>
+      <symbol id="icon-mail" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="5" width="18" height="14" rx="2.5" />
+          <path d="M4 7l8 6 8-6" />
+        </g>
+      </symbol>
+      <symbol id="icon-send" viewBox="0 0 24 24">
+        <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M22 2L11 13" />
+          <path d="M22 2l-7 20-4-9-9-4 20-7z" />
+        </g>
+      </symbol>
     </svg>
 
     <main id="app">
@@ -260,10 +292,59 @@
               </li>
               <li>Import actions/projects from other apps</li>
             </ul>
+            <p><a href="/features">Click here for a more complete list of Carebeary features</a></p>
             <p>That&rsquo;s about it. <a href="mailto:bill@orbit.org">I will consider feature requests</a>, but would like to keep it somewhat simple.</p>
 
             <h2>About me</h2>
             <p>I have a wife and two young children. I am a <a href="https://github.com/symbill/carebeary" target="_blank" rel="noopener noreferrer">software developer</a>. I am a <a href="https://logidelic.substack.com/" target="_blank" rel="noopener noreferrer">practitioner</a>. I learned about GTD from the <a href="https://www.evolvingground.org/" target="_blank" rel="noopener noreferrer">Evolving Ground</a> community of practice where it is <a href="https://www.youtube.com/watch?v=DZIfHqcNs-Q" target="_blank" rel="noopener noreferrer">sometimes</a> <a href="https://www.youtube.com/watch?v=z2oNDxZ-dl4" target="_blank" rel="noopener noreferrer">discussed</a>.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- FEATURES (a fuller list, linked from the About page) -->
+      <section id="view-features" class="view" hidden>
+        <header class="topbar about-topbar">
+          <button class="icon-btn" id="features-back" aria-label="Back">
+            <svg aria-hidden="true"><use href="#icon-back" /></svg>
+          </button>
+          <button class="icon-btn home-btn" data-home aria-label="Home">
+            <img src="/assets/images/mark.png" width="30" height="30" alt="" />
+          </button>
+          <h1 class="topbar-title">Features</h1>
+          <span class="icon-btn-spacer" aria-hidden="true"></span>
+          <span class="icon-btn-spacer" aria-hidden="true"></span>
+        </header>
+        <div class="landing-wrap about-wrap">
+          <div class="about-doc">
+            <h2>Carebeary features</h2>
+            <p>Carebeary is an attempt at a free, minimal desktop &amp; mobile app to help one embrace GTD. Its UI and features are straightforward &mdash; here is a fuller picture of what it can do:</p>
+            <ul>
+              <li>Capture <strong><em>projects</em></strong> &amp; <strong><em>next actions</em></strong> separately:
+                <ul>
+                  <li>Allow drag-and-drop ordering for clarity</li>
+                  <li>Optionally categorize (allows color-coding)</li>
+                  <li>Optionally add markdown notes</li>
+                  <li>Optionally park a project as &ldquo;someday / maybe&rdquo;</li>
+                </ul>
+              </li>
+              <li>Organize:
+                <ul>
+                  <li>Manage your categories (create, rename, recolor, delete)</li>
+                  <li>Filter a list to one or more categories</li>
+                  <li>Choose a default category filter for when you open your lists</li>
+                  <li>Browse all the items in a single category together</li>
+                </ul>
+              </li>
+              <li>Email notifications:
+                <ul>
+                  <li>Daily summary emails (daily reflection)</li>
+                  <li>Weekly interactive review: click through projects one at a time while tweaking next actions (weekly clarification)</li>
+                  <li>Allow regular email nudge notifications for specific items</li>
+                </ul>
+              </li>
+              <li>Import actions/projects from other apps</li>
+            </ul>
+            <p>That&rsquo;s the fuller picture. <a href="mailto:bill@orbit.org">I will consider feature requests</a>.</p>
           </div>
         </div>
       </section>
@@ -553,16 +634,6 @@
               aria-label="Name"
             />
 
-            <label class="field-label" for="create-description">Notes (optional)</label>
-            <textarea
-              id="create-description"
-              class="field field-desc"
-              rows="4"
-              placeholder="Add any extra detail, notes, or context (markdown supported)..."
-              aria-label="Notes"
-            ></textarea>
-
-            <label class="field-label">Category (optional)</label>
             <div class="category-row">
               <div class="cat-select-wrap" id="cat-select-wrap">
                 <button
@@ -574,7 +645,7 @@
                   data-value=""
                 >
                   <span class="cat-select-dot" id="cat-select-dot" hidden></span>
-                  <span class="cat-select-label" id="cat-select-label">None</span>
+                  <span class="cat-select-label" id="cat-select-label">Category: None</span>
                 </button>
                 <div class="cat-select-menu" id="cat-select-menu" role="menu" hidden></div>
               </div>
@@ -593,6 +664,49 @@
             <!-- Holds a pending new category's name (entered via the new-category
                  dialog). Never shown; read back when the item is saved. -->
             <input id="create-new-category" type="hidden" />
+
+            <label class="check-row" id="create-nudge-row">
+              <input type="checkbox" id="create-nudge" />
+              <span class="check-text">
+                <span class="check-title">Extra email nudging</span>
+                <span class="check-sub">Get extra email reminders for this item during the day.</span>
+              </span>
+            </label>
+            <div class="nudge-detail" id="create-nudge-detail" hidden>
+              <label class="field-label" for="create-nudge-count">Extra nudges per day</label>
+              <div class="nudge-count-row">
+                <input
+                  id="create-nudge-count"
+                  class="field nudge-count-input"
+                  type="number"
+                  min="1"
+                  max="3"
+                  step="1"
+                  value="1"
+                  inputmode="numeric"
+                  aria-label="Extra nudges per day"
+                />
+                <span class="nudge-count-hint" id="create-nudge-hint"></span>
+                <button
+                  type="button"
+                  class="nudge-test-btn"
+                  id="create-nudge-test"
+                  aria-label="Send nudge now"
+                  title="Send nudge now"
+                >
+                  <svg aria-hidden="true"><use href="#icon-send" /></svg>
+                </button>
+              </div>
+            </div>
+
+            <label class="field-label" for="create-description">Notes (optional)</label>
+            <textarea
+              id="create-description"
+              class="field field-desc"
+              rows="4"
+              placeholder="Add any extra detail, notes, or context (markdown supported)..."
+              aria-label="Notes"
+            ></textarea>
 
             <label class="check-row" id="create-someday-row" hidden>
               <input type="checkbox" id="create-someday" />
@@ -759,7 +873,64 @@
           </div>
 
           <div class="detail-block">
-            <div class="field-label">Email summaries</div>
+            <button class="btn btn-ghost btn-block" id="account-email-settings">
+              <svg class="btn-icon" aria-hidden="true"><use href="#icon-mail" /></svg>Email notification settings
+            </button>
+          </div>
+
+          <div class="detail-block">
+            <button class="btn btn-ghost btn-block" id="account-filter-defaults">
+              <svg class="btn-icon" aria-hidden="true"><use href="#icon-filter" /></svg>Category filter defaults
+            </button>
+          </div>
+
+          <div class="detail-block">
+            <button class="btn btn-ghost btn-block" id="account-import">
+              <svg class="btn-icon" aria-hidden="true"><use href="#icon-import" /></svg>Import actions/projects
+            </button>
+          </div>
+
+          <div class="detail-block">
+            <button class="btn btn-ghost btn-block" id="account-iphone">
+              <svg class="btn-icon" aria-hidden="true"><use href="#icon-phone" /></svg>iPhone integration info
+            </button>
+          </div>
+
+          <div class="detail-block">
+            <button class="btn btn-ghost btn-block" id="account-change-password">
+              <svg class="btn-icon" aria-hidden="true"><use href="#icon-lock" /></svg>Change password
+            </button>
+          </div>
+
+          <div class="detail-actions">
+            <button class="btn btn-danger btn-block" id="account-logout">Sign out</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- EMAIL NOTIFICATION SETTINGS -->
+      <section id="view-email" class="view" hidden>
+        <header class="topbar">
+          <button class="icon-btn" id="email-back" aria-label="Back">
+            <svg aria-hidden="true"><use href="#icon-back" /></svg>
+          </button>
+          <button class="icon-btn home-btn" data-home aria-label="Home">
+            <img src="/assets/images/mark.png" width="30" height="30" alt="" />
+          </button>
+          <h1 class="topbar-title">Email notifications</h1>
+          <span class="icon-btn-spacer" aria-hidden="true"></span>
+          <span class="icon-btn-spacer" aria-hidden="true"></span>
+        </header>
+
+        <div class="detail-scroll">
+          <div class="detail-block">
+            <label class="field-label" for="pref-timezone">Time zone</label>
+            <select id="pref-timezone" class="field" aria-label="Time zone"></select>
+            <p class="field-hint">Used to time your summary and nudge emails. Auto-detected from your browser.</p>
+          </div>
+
+          <div class="detail-block">
+            <div class="field-label">Summaries</div>
             <label class="check-row">
               <input type="checkbox" id="pref-daily" />
               <span class="check-text">
@@ -783,25 +954,21 @@
               <option value="Sat">Saturday morning</option>
               <option value="Sun">Sunday morning</option>
             </select>
-            <p id="pref-status" class="form-success" role="status" hidden>Saved.</p>
-            <p id="pref-error" class="form-error" role="alert" hidden></p>
           </div>
 
           <div class="detail-block">
-            <button class="btn btn-ghost btn-block" id="account-import">Import actions/projects</button>
+            <div class="field-label">Extra email nudging</div>
+            <label class="check-row">
+              <input type="checkbox" id="pref-nudge" />
+              <span class="check-text">
+                <span class="check-title">Send extra email nudges</span>
+                <span class="check-sub">Send extra email nudges for items where it has been selected.</span>
+              </span>
+            </label>
           </div>
 
-          <div class="detail-block">
-            <button class="btn btn-ghost btn-block" id="account-iphone">iPhone integration info</button>
-          </div>
-
-          <div class="detail-block">
-            <button class="btn btn-ghost btn-block" id="account-change-password">Change password</button>
-          </div>
-
-          <div class="detail-actions">
-            <button class="btn btn-danger btn-block" id="account-logout">Sign out</button>
-          </div>
+          <p id="pref-status" class="form-success" role="status" hidden>Saved.</p>
+          <p id="pref-error" class="form-error" role="alert" hidden></p>
         </div>
       </section>
 
@@ -926,6 +1093,43 @@
           <p id="import-error" class="form-error" role="alert" hidden></p>
         </div>
       </section>
+
+      <!-- MANAGE NUDGE (opened from a nudge email's "Stop nudging" link) -->
+      <section id="view-nudge" class="view" hidden>
+        <header class="topbar">
+          <button class="icon-btn home-btn" data-home aria-label="Home">
+            <img src="/assets/images/mark.png" width="30" height="30" alt="" />
+          </button>
+          <h1 class="topbar-title">Manage nudges</h1>
+          <span class="icon-btn-spacer" aria-hidden="true"></span>
+        </header>
+
+        <div class="detail-scroll">
+          <p id="nudge-loading" class="empty-note">Loading&hellip;</p>
+
+          <div id="nudge-prompt" hidden>
+            <h2 class="detail-title">Extra nudges</h2>
+            <p class="nudge-manage-text">
+              You're getting extra email nudges for <strong id="nudge-item-name"></strong>.
+              What would you like to do?
+            </p>
+            <div class="detail-actions">
+              <button class="btn btn-primary btn-block btn-tall" id="nudge-stop">Stop nudging for this item</button>
+              <button class="btn btn-danger btn-block" id="nudge-delete">Delete item</button>
+            </div>
+          </div>
+
+          <div id="nudge-done" hidden>
+            <h2 class="detail-title" id="nudge-done-title"></h2>
+            <p class="nudge-manage-text" id="nudge-done-text"></p>
+            <div class="detail-actions">
+              <a class="btn btn-ghost btn-block" href="/">Go to Carebeary</a>
+            </div>
+          </div>
+
+          <p id="nudge-error" class="form-error" role="alert" hidden></p>
+        </div>
+      </section>
     </main>
 
     <!-- Confirm dialog -->
@@ -979,6 +1183,32 @@
         <div class="dialog-actions">
           <button class="btn btn-ghost" id="catedit-cancel" type="button">Cancel</button>
           <button class="btn btn-primary" id="catedit-save" type="button">Save</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Category filter defaults dialog (Settings): the filter lists start with -->
+    <div id="filterdef-overlay" class="overlay" hidden>
+      <div class="dialog dialog-form" role="dialog" aria-modal="true" aria-labelledby="filterdef-title">
+        <h2 id="filterdef-title" class="dialog-title">Category filter defaults</h2>
+        <p class="dialog-sub">What the Actions and Projects lists show when you first open them.</p>
+        <div class="segmented" id="filterdef-mode" role="tablist" aria-label="Default filter mode">
+          <button type="button" class="segment is-active" data-fmode="all" role="tab">All</button>
+          <button type="button" class="segment" data-fmode="include" role="tab">Include</button>
+          <button type="button" class="segment" data-fmode="exclude" role="tab">Exclude</button>
+        </div>
+        <p class="filterdef-explain" id="filterdef-explain"></p>
+        <div class="filterdef-cats" id="filterdef-cats" hidden>
+          <div class="filter-head">
+            <button type="button" class="filter-mini" data-act="all">All</button>
+            <button type="button" class="filter-mini" data-act="none">None</button>
+          </div>
+          <div id="filterdef-cat-list" role="group" aria-label="Categories"></div>
+        </div>
+        <p id="filterdef-error" class="form-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button class="btn btn-ghost" id="filterdef-cancel" type="button">Cancel</button>
+          <button class="btn btn-primary" id="filterdef-save" type="button">Save</button>
         </div>
       </div>
     </div>

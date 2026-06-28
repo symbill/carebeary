@@ -1,6 +1,7 @@
 import nodemailer from 'nodemailer';
-import { buildSummary, buildVerificationEmail, buildPasswordResetEmail } from './templates.js';
+import { buildSummary, buildVerificationEmail, buildPasswordResetEmail, buildNudgeEmail } from './templates.js';
 import { getEmailAttachments } from './assets.js';
+import { signNudgeToken } from '../nudgetoken.js';
 import { logger } from '../logger.js';
 
 let transporter = null;
@@ -116,6 +117,44 @@ export async function sendSummaryToUser({ config, store, user, type }) {
     return info;
   } catch (err) {
     logger.error(`[email] failed to send ${type} summary to ${user.email}:`, err);
+    throw err;
+  }
+}
+
+/**
+ * Sends a single "extra nudge" reminder email for one item (subject
+ * `Nudge: <title>`). `kind` is 'projects' | 'actions'; `categories` is the
+ * user's central category map (for the item's color bubble).
+ * @param {{config:object, user:object, item:object, kind:string, categories?:object}} params
+ */
+export async function sendNudgeToUser({ config, user, item, kind, categories = {} }) {
+  assertSmtp(config);
+  const timezone = user.timezone || config.email.timezone;
+  // A signed, login-free link to stop nudging (or delete) this item from email.
+  const base = String(config.publicUrl || '').replace(/\/+$/, '');
+  const manageUrl = `${base}/nudge/${signNudgeToken({ userId: user.id, kind, id: item.id })}`;
+  const { subject, html, text } = buildNudgeEmail({
+    item,
+    kind,
+    categories,
+    timezone,
+    publicUrl: config.publicUrl,
+    manageUrl,
+  });
+
+  try {
+    const info = await getTransport(config).sendMail({
+      from: config.email.from,
+      to: user.email,
+      subject,
+      html,
+      text,
+      attachments: getEmailAttachments(),
+    });
+    logger.info(`[email] sent nudge to ${user.email} for "${item.title}" (messageId ${info.messageId})`);
+    return info;
+  } catch (err) {
+    logger.error(`[email] failed to send nudge to ${user.email} for "${item.title}":`, err);
     throw err;
   }
 }

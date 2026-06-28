@@ -462,6 +462,63 @@ function renderHtml({ type, projects, actions, categories, tz, now, reviewUrl, a
   return emailShell({ bodyRows: body, tz, footerNote: 'Sent by Carebeary', heroLink: appUrl, prefsUrl: accountUrl });
 }
 
+/**
+ * Builds a single-item "nudge" reminder email. Subject is `Nudge: <title>`; the
+ * body shows the item (with its category bubble + any notes) and a button into
+ * the app. `kind` is 'projects' | 'actions' (for the deep link + label).
+ */
+export function buildNudgeEmail({ item, kind = 'actions', categories = {}, timezone = 'UTC', publicUrl = '', manageUrl = '' }) {
+  const tz = timezone || 'UTC';
+  const base = normalizeBase(publicUrl);
+  const appUrl = `${base}/`;
+  const emailPrefsUrl = `${base}/email`;
+  const itemKind = kind === 'projects' ? 'projects' : 'actions';
+  const itemUrl = item && item.id ? `${base}/${itemKind}/${item.id}` : appUrl;
+  const kindLabel = itemKind === 'projects' ? 'project' : 'next action';
+  const title = (item && item.title) || '(untitled)';
+  const catColor = categoryColor(item && item.category, categories);
+  const badgeRow = item && item.category
+    ? `<tr><td style="padding:2px 22px 0;">${categoryBadge(item.category, catColor)}</td></tr>`
+    : '';
+  const notesRow = item && item.description
+    ? `<tr><td class="cb-muted" style="padding:12px 22px 0;font-family:${THEME.sans};font-size:15px;line-height:1.6;` +
+      `color:${THEME.muted};white-space:pre-wrap;word-break:break-word;">${esc(item.description)}</td></tr>`
+    : '';
+  // A quiet text link to manage this item's nudging straight from the inbox.
+  const manageRow = manageUrl
+    ? `<tr><td class="cb-muted" style="padding:18px 22px 0;font-family:${THEME.sans};font-size:13.5px;line-height:1.6;color:${THEME.muted};">` +
+      `<a href="${esc(manageUrl)}" class="cb-link" style="color:${THEME.maroon};text-decoration:underline;">` +
+      `Stop nudging for &ldquo;${esc(title)}&rdquo;</a></td></tr>`
+    : '';
+
+  const body =
+    `<tr><td class="cb-head" style="padding:24px 22px 2px;font-family:${THEME.display};font-size:22px;` +
+    `color:${THEME.maroonDeep};font-weight:700;">Just a nudge</td></tr>` +
+    `<tr><td class="cb-muted" style="padding:0 22px 8px;font-family:${THEME.sans};font-size:14px;color:${THEME.muted};">` +
+    `A gentle reminder about this ${kindLabel}:</td></tr>` +
+    `<tr><td class="cb-ink" style="padding:6px 22px 0;font-family:${THEME.display};font-size:20px;font-weight:700;` +
+    `color:${THEME.ink};word-break:break-word;">${esc(title)}</td></tr>` +
+    badgeRow +
+    notesRow +
+    ctaRow('Open in Carebeary', itemUrl) +
+    manageRow;
+
+  const text =
+    `Nudge: ${title}\n\n` +
+    `A gentle reminder about this ${kindLabel}.` +
+    (item && item.category ? `  [${item.category}]` : '') +
+    (item && item.description ? `\n\n${item.description}` : '') +
+    `\n\nOpen Carebeary:\n${itemUrl}\n` +
+    (manageUrl ? `\nStop nudging for "${title}":\n${manageUrl}\n` : '') +
+    `\nEmail preferences: ${emailPrefsUrl}\n`;
+
+  return {
+    subject: `Nudge: ${title}`,
+    html: emailShell({ subtitle: 'Nudge', bodyRows: body, tz, footerNote: 'Sent by Carebeary', heroLink: appUrl, prefsUrl: emailPrefsUrl }),
+    text,
+  };
+}
+
 function renderText({ type, mdLabel, dateLabel, projects, actions, tz, now, reviewUrl, appUrl, accountUrl }) {
   const line = (it) => `    - ${it.title}${it.category ? `  [${it.category}]` : ''}  (${createdLabel(it.created, tz, now).text})`;
   const block = (items) => (items.length ? items.map(line).join('\n') : '    (none)');
